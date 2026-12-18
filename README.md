@@ -29,6 +29,16 @@ Differences from the TradingView version:
 - **No screener.** Sahi has no Pine Screener; the numeric outputs are renamed `DATA | ...` and show only in the data window.
 - **Benchmark picker.** The benchmark uses Sahi's symbol search (`input.symbol`). The default `NSE:NIFTY` is TradingView's name; if the panel says "Benchmark unavailable: check symbol", pick the NIFTY 50 index in the indicator settings.
 
+## A3. MA Confirmation + Risk:Reward (Sahi) — NIFTY / CRUDEOIL / NATURALGAS futures
+File: `MA_Confirmation_RR_Sahi.pine`. Paste it into Sahi's script editor. It has not been compiled on Sahi yet.
+
+- **18 moving averages** for the fast, slow and trend lines: SMA, EMA, DEMA, TEMA, WMA, VWMA, HMA, EHMA, RMA/SMMA, ALMA, LSMA, TMA, ZLEMA, T3, KAMA, McGinley, JMA, VIDYA. JMA uses the widely published open approximation; Jurik's original is proprietary, so values will not match commercial JMA exactly.
+- **BUY** = fast MA crosses above slow MA, confirmed (each filter can be switched off) by: close above a rising trend MA, ADX ≥ 20 with +DI > −DI, RSI between 50 and 70, optional volume above average. **SELL** is the mirror image. Signals use closed bars only.
+- **Entry** = close of the signal bar. **Stop** = ATR × 1.5 or swing low/high + buffer. **TP1** = 1R (stop then moves to break-even), **TP2** = 2R (final). **Exit** = stop, TP2, an opposite signal (reverses the position), or optionally a close back across the slow MA. If one bar touches both stop and target, the stop is counted first.
+- **Drawing:** a green reward box (entry→TP2) and a red risk box (entry→stop), with entry/SL/TP lines and a label giving prices, risk in points and R:R. Exits are labelled with the result in R.
+- **Panel:** which conditions pass on the current bar, the open position, and stats for closed trades on the loaded bars (count, win %, net R, average R, profit factor). These stats exclude brokerage and slippage.
+- Sahi does not give scripts the contract size (`syminfo.pointvalue` is `na`). Set **Rupees per 1 point per lot** yourself (CRUDEOIL 100, NATURALGAS 1250, NIFTY = current NSE lot size) to see risk in rupees.
+
 ## B. Automatically updated Streamlit stock screener
 
 This project uses daily Yahoo Finance OHLCV data and fetches the current NIFTY 500 symbol list from NSE Indices. If that fails it attempts an alternate live-maintained public index list. It does **not** silently replace 500 symbols with a partial list. `symbols_override.csv` with one column named `Symbol` can override index membership for your own universe.
