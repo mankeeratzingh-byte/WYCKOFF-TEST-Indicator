@@ -16,9 +16,9 @@ showPanel   = input.bool(true, "Show phase/status panel")
 benchmarkTicker = input.string("NSE:NIFTY", "Daily relative-strength benchmark")
 
 // Use previous *completed* weekly candle to avoid repainting its trend.
-[wClose, wEma, wEma4] = request.security(syminfo.tickerid, "1W", [close[1], ta.ema(close, 13)[1], ta.ema(close, 13)[5]], lookahead=barmerge.lookahead_on)
-weeklyUp = not na(wClose) and wClose > wEma and wEma > wEma4
-weeklyDown = not na(wClose) and wClose < wEma and wEma < wEma4
+[wClose, wEma, wEmaPrev] = request.security(syminfo.tickerid, "1W", [close[1], ta.ema(close, 13)[1], ta.ema(close, 13)[5]], lookahead=barmerge.lookahead_on)
+weeklyUp = not na(wClose) and wClose > wEma and wEma > wEmaPrev
+weeklyDown = not na(wClose) and wClose < wEma and wEma < wEmaPrev
 weeklyState = weeklyUp ? 1 : weeklyDown ? -1 : 0
 // Benchmark comparison is valid only on a daily stock chart.
 [bmClose, bmOld] = request.security(benchmarkTicker, "1D", [close[1], close[64]], lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
