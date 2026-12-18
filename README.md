@@ -21,6 +21,14 @@ Select a NIFTY 500 index source (if exposed in your TradingView account) or crea
 
 The Pine overlay shows rolling boundaries. It is deliberately lightweight for compilation. Its scores do not match Python 9-test proxy scores exactly.
 
+## A2. Sahi indicator (SahiScript)
+Use `Wyckoff_Phase_Indicator_Sahi.pine` on Sahi (web.sahi.com). SahiScript accepts Pine v6 syntax; the port was checked against the offline SahiScript reference in `docs/sahiscript/`. It has not been run on Sahi yet, so load it once and confirm it compiles.
+
+Differences from the TradingView version:
+- **No alerts.** SahiScript does not support alerts yet, so the `alertcondition()` calls are removed. Spring/SOS bars are shaded green and UTAD/SOW bars red, and the panel has a **Last event** row (event + bars ago).
+- **No screener.** Sahi has no Pine Screener; the numeric outputs are renamed `DATA | ...` and show only in the data window.
+- **Benchmark picker.** The benchmark uses Sahi's symbol search (`input.symbol`). The default `NSE:NIFTY` is TradingView's name; if the panel says "Benchmark unavailable: check symbol", pick the NIFTY 50 index in the indicator settings.
+
 ## B. Automatically updated Streamlit stock screener
 
 This project uses daily Yahoo Finance OHLCV data and fetches the current NIFTY 500 symbol list from NSE Indices. If that fails it attempts an alternate live-maintained public index list. It does **not** silently replace 500 symbols with a partial list. `symbols_override.csv` with one column named `Symbol` can override index membership for your own universe.

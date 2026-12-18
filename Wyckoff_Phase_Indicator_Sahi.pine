@@ -1,0 +1,202 @@
+//@version=6
+// SahiScript port of Wyckoff_Phase_Indicator.pine, checked against the SahiScript
+// reference saved in docs/sahiscript/ (snapshot 2026-12-18). Differences from the
+// TradingView version:
+//   - No alertcondition(): SahiScript does not support alerts yet. Event bars are
+//     highlighted instead, and the panel shows the most recent event.
+//   - Benchmark uses input.symbol (Sahi's instrument search) instead of free text.
+//   - No Pine Screener on Sahi, so the numeric outputs are named "DATA | ..." and
+//     appear only in the data window.
+indicator("Wyckoff Phase Mapper | Accumulation + Distribution (Sahi)", shorttitle = "Wyckoff", overlay = true)
+
+// Operates on the chart timeframe. Use 1D to match the daily screener.
+rangeBars   = input.int(65, "Trading range lookback", minval = 25, maxval = 250)
+trendBars   = input.int(30, "Pre-range trend lookback", minval = 10, maxval = 100)
+volBars     = input.int(20, "Average volume lookback", minval = 5)
+atrBars     = input.int(14, "ATR length", minval = 5)
+maxRangeATR = input.float(16.0, "Maximum range width / ATR", minval = 3.0, step = 0.5)
+climaxRVOL  = input.float(1.8, "Climax relative volume", minval = 1.1, step = 0.1)
+breakRVOL   = input.float(1.3, "SOS / SOW relative volume", minval = 1.0, step = 0.1)
+tolerance   = input.float(0.5, "Boundary tolerance (%)", minval = 0.1, maxval = 3.0, step = 0.1) / 100.0
+showEarly   = input.bool(true, "Show preliminary events and secondary tests")
+showLevels  = input.bool(true, "Draw active range support and resistance")
+showPanel   = input.bool(true, "Show phase/status panel")
+highlightEvents = input.bool(true, "Highlight spring / UTAD / SOS / SOW bars")
+// Default follows TradingView naming; if Sahi names the NIFTY 50 index differently,
+// pick it in settings. An unknown symbol gives na, and the panel says so.
+benchmarkTicker = input.symbol("NSE:NIFTY", "Daily relative-strength benchmark")
+
+// Use previous *completed* weekly candle to avoid repainting its trend.
+[wClose, wEma, wEmaPrev] = request.security(syminfo.tickerid, "1W", [close[1], ta.ema(close, 13)[1], ta.ema(close, 13)[5]], lookahead=barmerge.lookahead_on)
+weeklyUp = not na(wClose) and wClose > wEma and wEma > wEmaPrev
+weeklyDown = not na(wClose) and wClose < wEma and wEma < wEmaPrev
+weeklyState = weeklyUp ? 1 : weeklyDown ? -1 : 0
+// Benchmark comparison is valid only on a daily stock chart.
+[bmClose, bmOld] = request.security(benchmarkTicker, "1D", [close[1], close[64]], lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+relStrength = timeframe.isdaily and not na(close[64]) and not na(bmOld) and bmOld > 0 and close[64] > 0 ? 100.0 * ((close[1] / close[64] - 1.0) - (bmClose / bmOld - 1.0)) : na
+atr = ta.atr(atrBars)
+avgVol = ta.sma(volume, volBars)
+rvol = avgVol > 0 ? volume / avgVol : 0.0
+span = math.max(high - low, syminfo.mintick)
+closePos = (close - low) / span
+bodyRatio = math.abs(close - open) / span
+rangeHigh = ta.highest(high, rangeBars)[1]
+rangeLow = ta.lowest(low, rangeBars)[1]
+widthATR = atr > 0 ? (rangeHigh - rangeLow) / atr : 999.0
+hasHistory = not na(close[rangeBars + trendBars]) and not na(avgVol) and not na(rangeHigh)
+base = hasHistory and widthATR <= maxRangeATR and widthATR >= 2.0
+priorMove = hasHistory and close[rangeBars + trendBars] != 0 ? close[rangeBars] / close[rangeBars + trendBars] - 1.0 : 0.0
+priorDown = priorMove < -0.06
+priorUp = priorMove > 0.06
+recentDown = not na(close[12]) and close < close[12] * 0.94
+recentUp = not na(close[12]) and close > close[12] * 1.06
+low20 = ta.lowest(low, 20)[1]
+high20 = ta.highest(high, 20)[1]
+low12 = ta.lowest(low, 12)[1]
+high12 = ta.highest(high, 12)[1]
+
+// Event classifications are price/volume heuristics, not confirmed institutional intent.
+sc = barstate.isconfirmed and hasHistory and recentDown and low <= low20 and rvol >= climaxRVOL and closePos > 0.35
+bc = barstate.isconfirmed and hasHistory and recentUp and high >= high20 and rvol >= climaxRVOL and closePos < 0.65
+ps = barstate.isconfirmed and showEarly and not sc and recentDown and rvol > 1.25 and closePos > 0.55 and low <= low12
+psy = barstate.isconfirmed and showEarly and not bc and recentUp and rvol > 1.25 and closePos < 0.45 and high >= high12
+// Approximate automatic rally / reaction: recovery of at least 5% following the last climax.
+var float lastSCLow = na
+var float lastBCHigh = na
+var int lastSCBar = na
+var int lastBCBar = na
+var bool arSeen = false
+var bool arSellSeen = false
+if sc
+    lastSCLow := low
+    lastSCBar := bar_index
+    arSeen := false
+if bc
+    lastBCHigh := high
+    lastBCBar := bar_index
+    arSellSeen := false
+autoRally = barstate.isconfirmed and not arSeen and not na(lastSCBar) and bar_index > lastSCBar and bar_index - lastSCBar <= 15 and high >= lastSCLow * 1.05
+autoReaction = barstate.isconfirmed and not arSellSeen and not na(lastBCBar) and bar_index > lastBCBar and bar_index - lastBCBar <= 15 and low <= lastBCHigh * 0.95
+if autoRally
+    arSeen := true
+if autoReaction
+    arSellSeen := true
+scBars = ta.barssince(sc)
+bcBars = ta.barssince(bc)
+stBuy = barstate.isconfirmed and showEarly and base and not na(scBars) and scBars >= 3 and scBars <= 35 and arSeen and low <= rangeLow * (1 + tolerance * 2) and rvol < 0.9 and closePos > 0.4
+stSell = barstate.isconfirmed and showEarly and base and not na(bcBars) and bcBars >= 3 and bcBars <= 35 and arSellSeen and high >= rangeHigh * (1 - tolerance * 2) and rvol < 0.9 and closePos < 0.6
+
+spring = barstate.isconfirmed and base and low < rangeLow * (1 - tolerance) and close > rangeLow and closePos >= 0.65 and rvol <= 1.4
+utad = barstate.isconfirmed and base and high > rangeHigh * (1 + tolerance) and close < rangeHigh and closePos <= 0.35 and rvol <= 1.8
+sos = barstate.isconfirmed and base and close > rangeHigh and close[1] <= rangeHigh[1] and rvol >= breakRVOL and closePos >= 0.65 and bodyRatio > 0.4
+sow = barstate.isconfirmed and base and close < rangeLow and close[1] >= rangeLow[1] and rvol >= breakRVOL and closePos <= 0.35 and bodyRatio > 0.4
+
+// Keep the breakout boundary fixed for subsequent LPS / LPSY tests.
+var float sosBoundary = na
+var float sowBoundary = na
+if sos
+    sosBoundary := rangeHigh
+if sow
+    sowBoundary := rangeLow
+sosBars = ta.barssince(sos)
+sowBars = ta.barssince(sow)
+lps = barstate.isconfirmed and not na(sosBars) and sosBars >= 2 and sosBars <= 15 and not na(sosBoundary) and low <= sosBoundary * (1 + tolerance * 2) and close >= sosBoundary and rvol <= 1.1
+lpsy = barstate.isconfirmed and not na(sowBars) and sowBars >= 2 and sowBars <= 15 and not na(sowBoundary) and high >= sowBoundary * (1 - tolerance * 2) and close <= sowBoundary and rvol <= 1.1
+
+springBars = ta.barssince(spring)
+utadBars = ta.barssince(utad)
+recentSpring = not na(springBars) and springBars <= 15
+recentUtad = not na(utadBars) and utadBars <= 15
+recentSOS = not na(sosBars) and sosBars <= 15
+recentSOW = not na(sowBars) and sowBars <= 15
+
+string phase = "Unclassified / transition"
+int phaseCode = 0
+if recentSOS
+    phase := "Accumulation D/E | SOS / markup"
+    phaseCode := 4
+else if recentSOW
+    phase := "Distribution D/E | SOW / markdown"
+    phaseCode := -4
+else if recentSpring
+    phase := "Accumulation C | Spring"
+    phaseCode := 3
+else if recentUtad
+    phase := "Distribution C | UTAD"
+    phaseCode := -3
+else if base and priorDown
+    phase := "Possible accumulation B"
+    phaseCode := 2
+else if base and priorUp
+    phase := "Possible distribution B"
+    phaseCode := -2
+else if sc
+    phase := "Possible accumulation A | SC"
+    phaseCode := 1
+else if bc
+    phase := "Possible distribution A | BC"
+    phaseCode := -1
+
+// Most recent event, replacing alerts. Priority when several fire on one bar:
+// breakout > spring/UTAD > climax > AR > LPS/LPSY > ST > preliminary.
+var string lastEvent = ""
+var int lastEventBar = na
+string eventNow = sos ? "SOS" : sow ? "SOW" : spring ? "Spring" : utad ? "UTAD" : sc ? "SC" : bc ? "BC" : autoRally ? "AR (rally)" : autoReaction ? "AR (reaction)" : lps ? "LPS" : lpsy ? "LPSY" : stBuy ? "ST (support)" : stSell ? "ST (resistance)" : ps ? "PS" : psy ? "PSY" : ""
+if eventNow != ""
+    lastEvent := eventNow
+    lastEventBar := bar_index
+
+// Simplified candidate scoring. Not Wyckoff's formal Nine Tests.
+float longScore = math.min(100.0, (weeklyUp ? 10.0 : 0.0) + (priorDown ? 15.0 : 0.0) + (base ? 20.0 : 0.0) + (recentSpring ? 20.0 : 0.0) + (recentSOS ? 25.0 : 0.0) + (lps ? 10.0 : 0.0) + (rvol >= breakRVOL and closePos > 0.65 ? 10.0 : 0.0))
+float shortScore = math.min(100.0, (weeklyDown ? 10.0 : 0.0) + (priorUp ? 15.0 : 0.0) + (base ? 20.0 : 0.0) + (recentUtad ? 20.0 : 0.0) + (recentSOW ? 25.0 : 0.0) + (lpsy ? 10.0 : 0.0) + (rvol >= breakRVOL and closePos < 0.35 ? 10.0 : 0.0))
+
+plot(showLevels and base ? rangeHigh : na, "Range resistance", color = color.new(color.red, 10), linewidth = 2, style = plot.style_linebr)
+plot(showLevels and base ? rangeLow : na, "Range support", color = color.new(color.lime, 10), linewidth = 2, style = plot.style_linebr)
+plotshape(ps, title="Preliminary support", text="PS", style=shape.labelup, location=location.belowbar, size=size.tiny, color=color.new(color.teal, 40), textcolor=color.white)
+plotshape(sc, title="Selling climax", text="SC", style=shape.labelup, location=location.belowbar, size=size.tiny, color=color.teal, textcolor=color.white)
+plotshape(autoRally, title="Automatic rally", text="AR", style=shape.triangleup, location=location.belowbar, size=size.tiny, color=color.teal)
+plotshape(autoReaction, title="Automatic reaction", text="AR", style=shape.triangledown, location=location.abovebar, size=size.tiny, color=color.orange)
+plotshape(stBuy and not spring, title="Secondary test support", text="ST", style=shape.triangleup, location=location.belowbar, size=size.tiny, color=color.new(color.green, 20))
+plotshape(spring, title="Spring", text="SPR", style=shape.labelup, location=location.belowbar, size=size.small, color=color.green, textcolor=color.white)
+plotshape(sos, title="Sign of strength", text="SOS", style=shape.labelup, location=location.belowbar, size=size.small, color=color.lime, textcolor=color.black)
+plotshape(lps and not sos, title="Last point of support", text="LPS", style=shape.triangleup, location=location.belowbar, size=size.tiny, color=color.lime)
+plotshape(psy, title="Preliminary supply", text="PSY", style=shape.labeldown, location=location.abovebar, size=size.tiny, color=color.new(color.orange, 40), textcolor=color.white)
+plotshape(bc, title="Buying climax", text="BC", style=shape.labeldown, location=location.abovebar, size=size.tiny, color=color.orange, textcolor=color.white)
+plotshape(stSell and not utad, title="Secondary test resistance", text="ST", style=shape.triangledown, location=location.abovebar, size=size.tiny, color=color.new(color.orange, 20))
+plotshape(utad, title="UTAD", text="UTAD", style=shape.labeldown, location=location.abovebar, size=size.small, color=color.red, textcolor=color.white)
+plotshape(sow, title="Sign of weakness", text="SOW", style=shape.labeldown, location=location.abovebar, size=size.small, color=color.red, textcolor=color.white)
+plotshape(lpsy and not sow, title="Last point of supply", text="LPSY", style=shape.triangledown, location=location.abovebar, size=size.tiny, color=color.red)
+
+bgcolor(highlightEvents and (spring or sos) ? color.new(color.green, 85) : highlightEvents and (utad or sow) ? color.new(color.red, 85) : na, title = "Key event highlight")
+
+var table statusPanel = table.new(position.top_right, 2, 8, frame_color=color.gray, frame_width=1)
+if barstate.islast and showPanel
+    table.cell(statusPanel, 0, 0, "Wyckoff candidate", text_color=color.white, bgcolor=color.gray)
+    table.cell(statusPanel, 1, 0, phase, text_color=color.white, bgcolor=phaseCode > 0 ? color.new(color.green, 40) : phaseCode < 0 ? color.new(color.red, 40) : color.new(color.gray, 50))
+    table.cell(statusPanel, 0, 1, "Relative volume")
+    table.cell(statusPanel, 1, 1, str.tostring(rvol, "#.##") + "x")
+    table.cell(statusPanel, 0, 2, "Range width / ATR")
+    table.cell(statusPanel, 1, 2, str.tostring(widthATR, "#.##"))
+    table.cell(statusPanel, 0, 3, "Bullish score")
+    table.cell(statusPanel, 1, 3, str.tostring(longScore, "#") + " / 100")
+    table.cell(statusPanel, 0, 4, "Bearish score")
+    table.cell(statusPanel, 1, 4, str.tostring(shortScore, "#") + " / 100")
+    table.cell(statusPanel, 0, 5, "Confirmed weekly trend")
+    table.cell(statusPanel, 1, 5, weeklyUp ? "Up" : weeklyDown ? "Down" : "Neutral")
+    table.cell(statusPanel, 0, 6, "63d relative strength")
+    table.cell(statusPanel, 1, 6, not timeframe.isdaily ? "Daily charts only" : na(relStrength) ? "Benchmark unavailable: check symbol" : str.tostring(relStrength, "#.##") + "%")
+    table.cell(statusPanel, 0, 7, "Last event")
+    table.cell(statusPanel, 1, 7, lastEvent == "" ? "None yet" : lastEvent + " | " + str.tostring(bar_index - lastEventBar) + " bars ago")
+
+// Numeric outputs, shown in the data window only (Sahi has no Pine Screener).
+plot(phaseCode, "DATA | Phase code", display=display.data_window)
+plot(longScore, "DATA | Bullish score", display=display.data_window)
+plot(shortScore, "DATA | Bearish score", display=display.data_window)
+plot(spring ? 1 : 0, "DATA | Spring today", display=display.data_window)
+plot(utad ? 1 : 0, "DATA | UTAD today", display=display.data_window)
+plot(sos ? 1 : 0, "DATA | SOS today", display=display.data_window)
+plot(sow ? 1 : 0, "DATA | SOW today", display=display.data_window)
+plot(rvol, "DATA | Relative volume", display=display.data_window)
+plot(weeklyState, "DATA | Weekly trend code", display=display.data_window)
+plot(relStrength, "DATA | 63d relative strength (%)", display=display.data_window)
+// alertcondition() calls removed: SahiScript does not support alerts yet (see docs/sahiscript/SOURCE.md).
