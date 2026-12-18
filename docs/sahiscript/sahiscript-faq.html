@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SahiScript FAQ | Sahi</title>
+    <meta
+      name="description"
+      content="Answers to common questions about SahiScript: Pine v6 compatibility, creating and saving scripts, storage limits, execution limits and troubleshooting."
+    />
+    <link rel="canonical" href="https://web.sahi.com/static/sahiscript-faq.html" />
+    <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#12161d" media="(prefers-color-scheme: dark)" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Sahi" />
+    <meta property="og:title" content="SahiScript FAQ" />
+    <meta
+      property="og:description"
+      content="Answers to common questions about SahiScript: Pine v6 compatibility, creating and saving scripts, storage limits, execution limits and troubleshooting."
+    />
+    <meta
+      property="og:url"
+      content="https://web.sahi.com/static/sahiscript-faq.html"
+    />
+    <meta property="og:image" content="https://web.sahi.com/icons/Icon-512.png" />
+    <meta name="twitter:card" content="summary" />
+
+    <link rel="icon" type="image/x-icon" href="/icons/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="sahiscript.css" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "inLanguage": "en",
+        "url": "https://web.sahi.com/static/sahiscript-faq.html",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is SahiScript?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "SahiScript is the scripting language used to build custom indicators on Sahi charts. Every built-in indicator on a Sahi chart is written in SahiScript, so your own scripts have the same capabilities."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is SahiScript compatible with Pine Script?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "SahiScript is compatible with Pine v6 syntax, so an indicator written for another charting platform generally runs with little or no modification. Some features are not supported yet, and SahiScript adds functions for Indian markets that have no equivalent elsewhere."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I need a //@version=6 line at the top of my script?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. The version line is accepted so that scripts copied from elsewhere work unchanged, but it is optional and does not change how your script behaves."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I create a script?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Open the indicator picker and go to the My scripts tab, or choose Create new in the script editor. You start from a working template. Apply runs the script on the chart without saving it; Save stores it under your account and applies that version."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What does every script need?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Exactly one indicator() declaration at the top level. A script with no declaration, or with more than one, will not run."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Where are my scripts saved, and can other people see them?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Saved scripts are stored under your Sahi account and sync to every device you sign in on. There is no way to publish or share a script from the app, so nobody else can load your script."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How many scripts can I save?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Up to 20 saved scripts, each up to 250 KB of source, with titles up to 128 characters."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I write strategies?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Not yet. Strategies are planned for a future release. Scripts in this release are indicators: they calculate and draw on the chart, but they do not place simulated orders or produce a backtest report."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I import libraries?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Not yet. Publishing a script as a library and importing one into another script are planned for a future release, so each script is self-contained for now."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can my script trigger alerts?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Not yet. alert() and alertcondition() are accepted so that scripts written elsewhere parse cleanly, but they do not send notifications."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I use data from another symbol or timeframe?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Use request.security and request.security_lower_tf for other symbols and timeframes, request.instrument for Sahi instruments, and request.pcr, request.oi_change_pcr and request.volume_pcr for options data. Bars before the first higher-timeframe value are na, so guard early bars."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How fast do my scripts run?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Scripts execute within milliseconds, but scripts using request.security can trigger network calls to fetch market data for the requested symbol and timeframe, so results may take longer to load."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What limits should I know about?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "A script can look back up to 10,000 bars and draw up to 500 lines, labels, boxes and linefills each, 9 tables, 100 polylines and 64 plots; past those, the oldest drawing is removed to make room. Arrays hold up to 100,000 elements, maps 50,000 and matrices 100,000."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why does my script say \u201cExecution timed out\u201d?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Each bar has one second to finish. A loop that grows with bar count, or repeated work that could be calculated once, is the usual cause. Move setup out of the per-bar path and keep loop bounds fixed."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why is my input rejected?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Every input.* call must be assigned to a variable, because the variable name identifies the setting. Write length = input.int(14, 'Length') rather than calling input.int() inline inside an expression."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why do some characters not appear in my labels?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Label and table text is drawn with the chart's bundled fonts, which do not cover every emoji. Geometric shapes such as a triangle, circle or square render reliably; many emoji show as an empty box."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why is my line missing when I use xloc.bar_time?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "With xloc.bar_time the x coordinates must be timestamps in milliseconds, not bar index numbers. Passing a bar index places the line far off screen, where it never becomes visible."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why does close[-1] not work?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "History offsets must be zero or positive; close[1] is the previous bar. A negative offset would look into the future and is rejected rather than returning na."
+            }
+          }
+        ]
+      }
+    </script>
+
+    <!-- Applies the stored theme before first paint; not deferred on purpose. -->
+    <script src="sahiscript-theme.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="site-header__inner">
+        <a class="brand" href="/">
+          <span class="brand__mark" aria-hidden="true"></span>
+          <span>Sahi<span class="brand__script">Script</span></span>
+        </a>
+        <nav class="site-nav" aria-label="SahiScript">
+          <a href="sahiscript-documentation.html">Documentation</a>
+          <a href="sahiscript-faq.html" aria-current="page">FAQ</a>
+          <a href="sahiscript-release-notes.html">Release notes</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <h1 class="page-title">Frequently asked questions</h1>
+      <p class="lede">
+        The questions that come up most often when writing SahiScript.
+      </p>
+
+      <section>
+        <h2>Getting started</h2>
+
+        <h3>What is SahiScript?</h3>
+        <p>
+          SahiScript is the scripting language used to build custom indicators
+          on Sahi charts. Every built-in indicator on a Sahi chart is written in
+          SahiScript, so your own scripts have the same capabilities.
+        </p>
+
+        <h3>Is SahiScript compatible with Pine Script?</h3>
+        <p>
+          SahiScript is compatible with Pine v6 syntax, so an indicator written
+          for another charting platform generally runs with little or no
+          modification. A few features are not supported yet — see
+          <a href="#not-supported">what is not supported</a> — and SahiScript
+          adds functions for Indian markets that have no equivalent elsewhere,
+          such as options data and a derivatives expiry input.
+        </p>
+
+        <h3>Do I need a <code>//@version=6</code> line at the top of my script?</h3>
+        <p>
+          No. The version line is accepted so that scripts copied from elsewhere
+          work unchanged, but it is optional and does not change how your script
+          behaves.
+        </p>
+
+        <h3>How do I create a script?</h3>
+        <p>
+          Open the indicator picker and go to the <strong>My scripts</strong>
+          tab, or choose <strong>Create new</strong> in the script editor.
+          Either way you start from a working template.
+        </p>
+        <p>
+          <strong>Apply</strong> runs the script on the chart without saving it,
+          which is what you want while experimenting.
+          <strong>Save</strong> stores the script under your account and applies
+          that version. Both leave the editor open.
+        </p>
+
+        <h3>What does every script need?</h3>
+        <p>
+          Exactly one <code>indicator()</code> declaration at the top level. A
+          script with no declaration, or with more than one, will not run.
+        </p>
+      </section>
+
+      <section>
+        <h2>Saving and syncing</h2>
+
+        <h3>Where are my scripts saved, and can other people see them?</h3>
+        <p>
+          Saved scripts are stored under your Sahi account and sync to every
+          device you sign in on. There is no way to publish or share a script
+          from the app, so nobody else can load a script you have written.
+        </p>
+
+        <h3>How many scripts can I save?</h3>
+        <p>
+          Up to 20 saved scripts, each up to 250 KB of source, with titles up to
+          128 characters.
+        </p>
+      </section>
+
+      <section id="not-supported">
+        <h2>What is not supported yet</h2>
+
+        <h3>Can I write strategies?</h3>
+        <p>
+          Not yet. Scripts in this release are indicators: they calculate and
+          draw on the chart, but they do not place simulated orders or produce a
+          backtest report. Strategies are planned for a future release.
+        </p>
+
+        <h3>Can I import libraries?</h3>
+        <p>
+          Not yet. Publishing a script as a library and importing one into
+          another script are planned for a future release, so each script is
+          self-contained for now.
+        </p>
+
+        <h3>Can my script trigger alerts?</h3>
+        <p>
+          Not yet. <code>alert()</code> and <code>alertcondition()</code> are
+          accepted so that scripts written elsewhere parse cleanly, but they do
+          not send notifications.
+        </p>
+      </section>
+
+      <section>
+        <h2>Data and limits</h2>
+
+        <h3>Can I use data from another symbol or timeframe?</h3>
+        <p>
+          Yes. Use <code>request.security</code> and
+          <code>request.security_lower_tf</code> for other symbols and
+          timeframes, <code>request.instrument</code> for Sahi instruments, and
+          <code>request.pcr</code>, <code>request.oi_change_pcr</code> and
+          <code>request.volume_pcr</code> for options data.
+        </p>
+        <p>
+          Bars before the first higher-timeframe value is available are
+          <code>na</code>, so guard the early bars of your calculation.
+        </p>
+
+        <h3>How fast do my scripts run?</h3>
+        <p>
+          Scripts execute within milliseconds, but scripts using
+          <code>request.security</code> can trigger network calls to fetch market
+          data for the requested symbol and timeframe, so results may take
+          longer to load.
+        </p>
+
+        <h3>What limits should I know about?</h3>
+        <ul>
+          <li>A script can look back up to 10,000 bars.</li>
+          <li>
+            Drawings are capped at 500 lines, labels, boxes and linefills each,
+            9 tables, 100 polylines and 64 plots. Past the cap, the oldest
+            drawing is removed to make room for the newest.
+          </li>
+          <li>
+            Arrays hold up to 100,000 elements, maps 50,000 and matrices
+            100,000.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Troubleshooting</h2>
+
+        <h3>Why does my script say “Execution timed out”?</h3>
+        <p>
+          Each bar has one second to finish. The usual causes are a loop whose
+          length grows with the bar count, or work repeated on every bar that
+          could be calculated once. Move setup out of the per-bar path and keep
+          loop bounds fixed.
+        </p>
+
+        <h3>Why is my input rejected?</h3>
+        <p>
+          Every <code>input.*</code> call must be assigned to a variable,
+          because the variable name identifies the setting. Write
+          <code>length = input.int(14, "Length")</code> rather than calling
+          <code>input.int()</code> inline inside a larger expression.
+        </p>
+
+        <h3>Why do some characters not appear in my labels?</h3>
+        <p>
+          Label and table text is drawn with the chart's bundled fonts, which do
+          not cover every emoji. Geometric shapes such as ▲, ▼, ● and ■ render
+          reliably; many emoji show as an empty box.
+        </p>
+
+        <h3>Why is my line missing when I use <code>xloc.bar_time</code>?</h3>
+        <p>
+          With <code>xloc.bar_time</code> the x coordinates must be timestamps
+          in milliseconds, not bar index numbers. Passing a bar index places the
+          line far off screen, where it never becomes visible.
+        </p>
+
+        <h3>Why does <code>close[-1]</code> not work?</h3>
+        <p>
+          History offsets must be zero or positive, so <code>close[1]</code> is
+          the previous bar. A negative offset would look into the future and is
+          rejected rather than returning <code>na</code>.
+        </p>
+
+        <p class="note">
+          Still stuck? The editor reports errors and warnings as you type, and
+          its autocomplete and hover documentation are the most complete
+          reference until the
+          <a href="sahiscript-documentation.html">documentation</a> is
+          published.
+        </p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="site-footer__inner">SahiScript · Sahi</div>
+    </footer>
+  </body>
+</html>

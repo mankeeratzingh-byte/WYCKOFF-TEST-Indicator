@@ -1,314 +1,366 @@
 //@version=6
-// MA Confirmation + Risk:Reward | SahiScript
-// For NIFTY, CRUDEOIL and NATURALGAS futures (works on any symbol).
-// Built against the SahiScript reference saved in docs/sahiscript/ (snapshot 2026-12-18).
+// MA Confirmation + Risk:Reward | SahiScript (v2, conservative rewrite)
+// For NIFTY, CRUDEOIL and NATURALGAS futures; works on any symbol.
 //
-// RULES (all evaluated on a CLOSED bar only, so signals do not repaint)
-//  BUY  = Fast MA crosses above Slow MA
-//         AND (filter) close > Trend MA and Trend MA rising
-//         AND (filter) ADX >= min and +DI > -DI
-//         AND (filter) RSI between 50 and the overbought level
-//         AND (filter) volume > its average
-//  SELL = the mirror image.
+// RULES (closed bars only, so signals do not repaint)
+//  BUY  = Fast MA crosses above Slow MA, and each enabled filter agrees:
+//         close above a rising Trend MA | ADX >= min and +DI > -DI | RSI between 50 and overbought | volume above average
+//  SELL = mirror image.
 //  ENTRY = close of the signal bar.
 //  STOP  = ATR stop (entry -/+ ATR x mult) or swing stop (lowest low / highest high of N bars -/+ buffer).
-//  TP1   = entry +/- risk x TP1 R ; when hit, stop moves to break-even (optional).
-//  TP2   = entry +/- risk x TP2 R ; final target, trade closes.
-//  EXIT  = first of: stop hit, TP2 hit, opposite confirmed signal (reverses), optional close back across Slow MA.
-//  If one bar touches both stop and target, the stop is assumed first (conservative).
-//
-// This is a rule set, not a guarantee. The on-chart stats exclude brokerage, slippage and gaps
-// beyond what the bar's open shows. Test it per instrument and timeframe before trading it.
+//  TP1   = 1R by default; stop then moves to break-even (optional).
+//  TP2   = 2R by default; final target.
+//  EXIT  = first of: stop, TP2, opposite signal (reverses), optional close back across Slow MA.
+//  If one bar touches both stop and target, the stop is counted first. A gap through a level fills at the open.
+// Stats in the panel exclude brokerage and slippage. This is a rule set, not a guarantee.
 
 indicator("MA Confirmation + Risk:Reward (Sahi)", shorttitle = "MA-RR", overlay = true, max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500)
 
-// ───────── Inputs ─────────
-string G_MA = "Moving averages"
-fastType  = input.string("EMA", "Fast MA type", options = ["SMA", "EMA", "DEMA", "TEMA", "WMA", "VWMA", "HMA", "EHMA", "RMA (SMMA)", "ALMA", "LSMA", "TMA", "ZLEMA", "T3", "KAMA", "McGinley", "JMA (Jurik)", "VIDYA"], group = G_MA)
-fastLen   = input.int(9, "Fast MA length", minval = 2, group = G_MA)
-slowType  = input.string("EMA", "Slow MA type", options = ["SMA", "EMA", "DEMA", "TEMA", "WMA", "VWMA", "HMA", "EHMA", "RMA (SMMA)", "ALMA", "LSMA", "TMA", "ZLEMA", "T3", "KAMA", "McGinley", "JMA (Jurik)", "VIDYA"], group = G_MA)
-slowLen   = input.int(21, "Slow MA length", minval = 3, group = G_MA)
-trendType = input.string("EMA", "Trend MA type", options = ["SMA", "EMA", "DEMA", "TEMA", "WMA", "VWMA", "HMA", "EHMA", "RMA (SMMA)", "ALMA", "LSMA", "TMA", "ZLEMA", "T3", "KAMA", "McGinley", "JMA (Jurik)", "VIDYA"], group = G_MA)
-trendLen  = input.int(200, "Trend MA length", minval = 10, group = G_MA)
-maSrc     = input.source(close, "MA source", group = G_MA)
-jmaPhase  = input.int(0, "JMA phase (-100..100)", minval = -100, maxval = 100, group = G_MA)
-jmaPower  = input.float(2.0, "JMA power", minval = 0.5, step = 0.5, group = G_MA)
-t3Factor  = input.float(0.7, "T3 volume factor", minval = 0.0, maxval = 1.0, step = 0.05, group = G_MA)
-showMAs   = input.bool(true, "Plot the three MAs", group = G_MA)
+// ---------- Inputs ----------
+fastType  = input.string("EMA", "Fast MA type", options = ["SMA", "EMA", "DEMA", "TEMA", "WMA", "VWMA", "HMA", "EHMA", "RMA", "ALMA", "LSMA", "TMA", "ZLEMA", "T3", "KAMA", "McGinley", "JMA", "VIDYA"], group = "Moving averages")
+fastLen   = input.int(9, "Fast MA length", minval = 2, group = "Moving averages")
+slowType  = input.string("EMA", "Slow MA type", options = ["SMA", "EMA", "DEMA", "TEMA", "WMA", "VWMA", "HMA", "EHMA", "RMA", "ALMA", "LSMA", "TMA", "ZLEMA", "T3", "KAMA", "McGinley", "JMA", "VIDYA"], group = "Moving averages")
+slowLen   = input.int(21, "Slow MA length", minval = 3, group = "Moving averages")
+trendType = input.string("EMA", "Trend MA type", options = ["SMA", "EMA", "DEMA", "TEMA", "WMA", "VWMA", "HMA", "EHMA", "RMA", "ALMA", "LSMA", "TMA", "ZLEMA", "T3", "KAMA", "McGinley", "JMA", "VIDYA"], group = "Moving averages")
+trendLen  = input.int(200, "Trend MA length", minval = 10, group = "Moving averages")
+jmaPhase  = input.int(0, "JMA phase (-100 to 100)", minval = -100, maxval = 100, group = "Moving averages")
+jmaPower  = input.float(2.0, "JMA power", minval = 0.5, step = 0.5, group = "Moving averages")
+t3Factor  = input.float(0.7, "T3 volume factor", minval = 0.0, maxval = 1.0, step = 0.05, group = "Moving averages")
+showMAs   = input.bool(true, "Plot the three MAs", group = "Moving averages")
 
-string G_F = "Confirmation filters"
-useTrend   = input.bool(true, "Trend filter: price beyond Trend MA and Trend MA sloping", group = G_F)
-slopeBars  = input.int(5, "Trend MA slope lookback (bars)", minval = 1, group = G_F)
-useAdx     = input.bool(true, "ADX filter", group = G_F)
-adxLen     = input.int(14, "ADX / DI length", minval = 2, group = G_F)
-adxMin     = input.float(20.0, "Minimum ADX", minval = 0, step = 1, group = G_F)
-useRsi     = input.bool(true, "RSI filter (buy 50..OB, sell OS..50)", group = G_F)
-rsiLen     = input.int(14, "RSI length", minval = 2, group = G_F)
-rsiOB      = input.float(70.0, "RSI overbought", minval = 50, maxval = 100, group = G_F)
-rsiOS      = input.float(30.0, "RSI oversold", minval = 0, maxval = 50, group = G_F)
-useVol     = input.bool(false, "Volume filter: volume > average", group = G_F)
-volLen     = input.int(20, "Volume average length", minval = 2, group = G_F)
+useTrend  = input.bool(true, "Trend filter (price beyond sloping Trend MA)", group = "Confirmation filters")
+slopeBars = input.int(5, "Trend MA slope lookback", minval = 1, group = "Confirmation filters")
+useAdx    = input.bool(true, "ADX filter", group = "Confirmation filters")
+adxLen    = input.int(14, "ADX / DI length", minval = 2, group = "Confirmation filters")
+adxMin    = input.float(20.0, "Minimum ADX", minval = 0.0, group = "Confirmation filters")
+useRsi    = input.bool(true, "RSI filter", group = "Confirmation filters")
+rsiLen    = input.int(14, "RSI length", minval = 2, group = "Confirmation filters")
+rsiOB     = input.float(70.0, "RSI overbought", minval = 50.0, maxval = 100.0, group = "Confirmation filters")
+rsiOS     = input.float(30.0, "RSI oversold", minval = 0.0, maxval = 50.0, group = "Confirmation filters")
+useVol    = input.bool(false, "Volume filter (volume above average)", group = "Confirmation filters")
+volLen    = input.int(20, "Volume average length", minval = 2, group = "Confirmation filters")
 
-string G_R = "Entry, stop, targets"
-stopMode   = input.string("ATR", "Stop method", options = ["ATR", "Swing"], group = G_R)
-atrLen     = input.int(14, "ATR length", minval = 2, group = G_R)
-atrMult    = input.float(1.5, "ATR stop multiple", minval = 0.1, step = 0.1, group = G_R)
-swingBars  = input.int(10, "Swing stop lookback (bars)", minval = 2, group = G_R)
-swingBufAtr = input.float(0.2, "Swing stop buffer (x ATR)", minval = 0.0, step = 0.05, group = G_R)
-tp1R       = input.float(1.0, "TP1 (R multiple)", minval = 0.1, step = 0.1, group = G_R)
-tp2R       = input.float(2.0, "TP2 / final target (R multiple)", minval = 0.2, step = 0.1, group = G_R)
-beAfterTp1 = input.bool(true, "Move stop to break-even after TP1", group = G_R)
-maExit     = input.bool(false, "Also exit on close back across Slow MA", group = G_R)
-allowShort = input.bool(true, "Take SELL signals", group = G_R)
-allowLong  = input.bool(true, "Take BUY signals", group = G_R)
-// Sahi does not give scripts the contract multiplier (syminfo.pointvalue is na), so enter it yourself.
-rupeesPerPoint = input.float(0.0, "Rupees per 1 point per lot (0 = hide Rs)", minval = 0.0, tooltip = "Lot size x point value. Check the current exchange lot size: it changes. CRUDEOIL = 100 barrels, NATURALGAS = 1250 mmBtu, NIFTY = current NSE lot size. Mini contracts differ.", group = G_R)
+stopMode  = input.string("ATR", "Stop method", options = ["ATR", "Swing"], group = "Entry, stop, targets")
+atrLen    = input.int(14, "ATR length", minval = 2, group = "Entry, stop, targets")
+atrMult   = input.float(1.5, "ATR stop multiple", minval = 0.1, step = 0.1, group = "Entry, stop, targets")
+swingBars = input.int(10, "Swing stop lookback", minval = 2, group = "Entry, stop, targets")
+swingBuf  = input.float(0.2, "Swing stop buffer (x ATR)", minval = 0.0, step = 0.05, group = "Entry, stop, targets")
+tp1R      = input.float(1.0, "TP1 (R multiple)", minval = 0.1, step = 0.1, group = "Entry, stop, targets")
+tp2R      = input.float(2.0, "TP2 final target (R multiple)", minval = 0.2, step = 0.1, group = "Entry, stop, targets")
+beAfterTp1 = input.bool(true, "Move stop to break-even after TP1", group = "Entry, stop, targets")
+maExit    = input.bool(false, "Also exit on close back across Slow MA", group = "Entry, stop, targets")
+allowLong = input.bool(true, "Take BUY signals", group = "Entry, stop, targets")
+allowShort = input.bool(true, "Take SELL signals", group = "Entry, stop, targets")
+rupeesPerPoint = input.float(0.0, "Rupees per 1 point per lot (0 = hide)", minval = 0.0, group = "Entry, stop, targets")
+showPanel = input.bool(true, "Show panel", group = "Display")
 
-string G_D = "Display"
-showPanel  = input.bool(true, "Show confirmation / stats panel", group = G_D)
-keepTrades = input.int(30, "Keep drawings for last N trades", minval = 1, maxval = 80, group = G_D)
+// ---------- Shared MA constants ----------
+t3c1 = -t3Factor * t3Factor * t3Factor
+t3c2 = 3 * t3Factor * t3Factor + 3 * t3Factor * t3Factor * t3Factor
+t3c3 = -6 * t3Factor * t3Factor - 3 * t3Factor - 3 * t3Factor * t3Factor * t3Factor
+t3c4 = 1 + 3 * t3Factor + t3Factor * t3Factor * t3Factor + 3 * t3Factor * t3Factor
+jmaPhaseRatio = jmaPhase / 100.0 + 1.5
+cmoK = math.abs(nz(ta.cmo(close, 9))) / 100.0
 
-// ───────── Moving averages ─────────
-jma(float src, int len, int phase, float power) =>
-    float phaseRatio = phase / 100.0 + 1.5
-    float beta = 0.45 * (len - 1) / (0.45 * (len - 1) + 2)
-    float alpha = math.pow(beta, power)
-    var float e0 = na
-    var float e1 = 0.0
-    var float e2 = 0.0
-    var float j = na
-    if not na(src)
-        e0 := (1 - alpha) * src + alpha * nz(e0, src)
-        e1 := (src - e0) * (1 - beta) + beta * e1
-        e2 := (e0 + phaseRatio * e1 - nz(j, src)) * math.pow(1 - alpha, 2) + math.pow(alpha, 2) * e2
-        j := e2 + nz(j, src)
-    j
+// ===== Fast MA =====
+fHalf = math.max(1, int(math.round(fastLen / 2.0)))
+fSqrt = math.max(1, int(math.round(math.sqrt(fastLen))))
+fLag = math.max(1, int(math.floor((fastLen - 1) / 2.0)))
+fTmaA = math.max(1, int(math.ceil(fastLen / 2.0)))
+fTmaB = int(math.floor(fastLen / 2.0)) + 1
+fSma = ta.sma(close, fastLen)
+fE1 = ta.ema(close, fastLen)
+fE2 = ta.ema(fE1, fastLen)
+fE3 = ta.ema(fE2, fastLen)
+fE4 = ta.ema(fE3, fastLen)
+fE5 = ta.ema(fE4, fastLen)
+fE6 = ta.ema(fE5, fastLen)
+fDema = 2 * fE1 - fE2
+fTema = 3 * fE1 - 3 * fE2 + fE3
+fT3 = t3c1 * fE6 + t3c2 * fE5 + t3c3 * fE4 + t3c4 * fE3
+fWma = ta.wma(close, fastLen)
+fVwma = ta.vwma(close, fastLen)
+fHma = ta.hma(close, fastLen)
+fEhma = ta.ema(2 * ta.ema(close, fHalf) - fE1, fSqrt)
+fRma = ta.rma(close, fastLen)
+fAlma = ta.alma(close, fastLen, 0.85, 6)
+fLsma = ta.linreg(close, fastLen, 0)
+fTma = ta.sma(ta.sma(close, fTmaA), fTmaB)
+fZlema = ta.ema(close + (close - close[fLag]), fastLen)
+// KAMA (efficiency ratio, fast 2 / slow 30)
+var float fKama = na
+fKChange = math.abs(close - close[fastLen])
+fKNoise = math.sum(math.abs(close - close[1]), fastLen)
+if not na(fKChange) and not na(fKNoise)
+    fKEr = fKNoise != 0 ? fKChange / fKNoise : 0.0
+    fKSc = math.pow(fKEr * (2.0 / 3.0 - 2.0 / 31.0) + 2.0 / 31.0, 2)
+    fKama := na(fKama) ? close : fKama + fKSc * (close - fKama)
+// McGinley dynamic
+var float fMcg = na
+if na(fMcg)
+    fMcg := fE1
+else if fMcg != 0
+    fMcg := fMcg + (close - fMcg) / (fastLen * math.pow(close / fMcg, 4))
+// JMA (public approximation of Jurik's moving average)
+fJBeta = 0.45 * (fastLen - 1) / (0.45 * (fastLen - 1) + 2)
+fJAlpha = math.pow(fJBeta, jmaPower)
+var float fJ0 = na
+var float fJ1 = 0.0
+var float fJ2 = 0.0
+var float fJma = na
+fJ0 := (1 - fJAlpha) * close + fJAlpha * nz(fJ0, close)
+fJ1 := (close - fJ0) * (1 - fJBeta) + fJBeta * fJ1
+fJ2 := (fJ0 + jmaPhaseRatio * fJ1 - nz(fJma, close)) * math.pow(1 - fJAlpha, 2) + math.pow(fJAlpha, 2) * fJ2
+fJma := fJ2 + nz(fJma, close)
+// VIDYA (CMO 9)
+var float fVid = na
+fVA = 2.0 / (fastLen + 1)
+fVid := na(fVid) ? close : fVA * cmoK * close + (1 - fVA * cmoK) * fVid
+fastMA = fastType == "SMA" ? fSma : fastType == "EMA" ? fE1 : fastType == "DEMA" ? fDema : fastType == "TEMA" ? fTema : fastType == "WMA" ? fWma : fastType == "VWMA" ? fVwma : fastType == "HMA" ? fHma : fastType == "EHMA" ? fEhma : fastType == "RMA" ? fRma : fastType == "ALMA" ? fAlma : fastType == "LSMA" ? fLsma : fastType == "TMA" ? fTma : fastType == "ZLEMA" ? fZlema : fastType == "T3" ? fT3 : fastType == "KAMA" ? fKama : fastType == "McGinley" ? fMcg : fastType == "JMA" ? fJma : fastType == "VIDYA" ? fVid : fE1
 
-kama(float src, int len) =>
-    float fastSC = 2.0 / 3.0
-    float slowSC = 2.0 / 31.0
-    float change = math.abs(src - src[len])
-    float noise = math.sum(math.abs(src - src[1]), len)
-    float er = na(noise) ? na : noise != 0 ? change / noise : 0.0
-    var float k = na
-    if not na(er)
-        float sc = math.pow(er * (fastSC - slowSC) + slowSC, 2)
-        k := na(k) ? src : k + sc * (src - k)
-    k
+// ===== Slow MA =====
+sHalf = math.max(1, int(math.round(slowLen / 2.0)))
+sSqrt = math.max(1, int(math.round(math.sqrt(slowLen))))
+sLag = math.max(1, int(math.floor((slowLen - 1) / 2.0)))
+sTmaA = math.max(1, int(math.ceil(slowLen / 2.0)))
+sTmaB = int(math.floor(slowLen / 2.0)) + 1
+sSma = ta.sma(close, slowLen)
+sE1 = ta.ema(close, slowLen)
+sE2 = ta.ema(sE1, slowLen)
+sE3 = ta.ema(sE2, slowLen)
+sE4 = ta.ema(sE3, slowLen)
+sE5 = ta.ema(sE4, slowLen)
+sE6 = ta.ema(sE5, slowLen)
+sDema = 2 * sE1 - sE2
+sTema = 3 * sE1 - 3 * sE2 + sE3
+sT3 = t3c1 * sE6 + t3c2 * sE5 + t3c3 * sE4 + t3c4 * sE3
+sWma = ta.wma(close, slowLen)
+sVwma = ta.vwma(close, slowLen)
+sHma = ta.hma(close, slowLen)
+sEhma = ta.ema(2 * ta.ema(close, sHalf) - sE1, sSqrt)
+sRma = ta.rma(close, slowLen)
+sAlma = ta.alma(close, slowLen, 0.85, 6)
+sLsma = ta.linreg(close, slowLen, 0)
+sTma = ta.sma(ta.sma(close, sTmaA), sTmaB)
+sZlema = ta.ema(close + (close - close[sLag]), slowLen)
+// KAMA (efficiency ratio, fast 2 / slow 30)
+var float sKama = na
+sKChange = math.abs(close - close[slowLen])
+sKNoise = math.sum(math.abs(close - close[1]), slowLen)
+if not na(sKChange) and not na(sKNoise)
+    sKEr = sKNoise != 0 ? sKChange / sKNoise : 0.0
+    sKSc = math.pow(sKEr * (2.0 / 3.0 - 2.0 / 31.0) + 2.0 / 31.0, 2)
+    sKama := na(sKama) ? close : sKama + sKSc * (close - sKama)
+// McGinley dynamic
+var float sMcg = na
+if na(sMcg)
+    sMcg := sE1
+else if sMcg != 0
+    sMcg := sMcg + (close - sMcg) / (slowLen * math.pow(close / sMcg, 4))
+// JMA (public approximation of Jurik's moving average)
+sJBeta = 0.45 * (slowLen - 1) / (0.45 * (slowLen - 1) + 2)
+sJAlpha = math.pow(sJBeta, jmaPower)
+var float sJ0 = na
+var float sJ1 = 0.0
+var float sJ2 = 0.0
+var float sJma = na
+sJ0 := (1 - sJAlpha) * close + sJAlpha * nz(sJ0, close)
+sJ1 := (close - sJ0) * (1 - sJBeta) + sJBeta * sJ1
+sJ2 := (sJ0 + jmaPhaseRatio * sJ1 - nz(sJma, close)) * math.pow(1 - sJAlpha, 2) + math.pow(sJAlpha, 2) * sJ2
+sJma := sJ2 + nz(sJma, close)
+// VIDYA (CMO 9)
+var float sVid = na
+sVA = 2.0 / (slowLen + 1)
+sVid := na(sVid) ? close : sVA * cmoK * close + (1 - sVA * cmoK) * sVid
+slowMA = slowType == "SMA" ? sSma : slowType == "EMA" ? sE1 : slowType == "DEMA" ? sDema : slowType == "TEMA" ? sTema : slowType == "WMA" ? sWma : slowType == "VWMA" ? sVwma : slowType == "HMA" ? sHma : slowType == "EHMA" ? sEhma : slowType == "RMA" ? sRma : slowType == "ALMA" ? sAlma : slowType == "LSMA" ? sLsma : slowType == "TMA" ? sTma : slowType == "ZLEMA" ? sZlema : slowType == "T3" ? sT3 : slowType == "KAMA" ? sKama : slowType == "McGinley" ? sMcg : slowType == "JMA" ? sJma : slowType == "VIDYA" ? sVid : sE1
 
-mcginley(float src, int len) =>
-    float seed = ta.ema(src, len)
-    var float m = na
-    if na(m)
-        m := seed
-    else if m != 0
-        m := m + (src - m) / (len * math.pow(src / m, 4))
-    m
+// ===== Trend MA =====
+tHalf = math.max(1, int(math.round(trendLen / 2.0)))
+tSqrt = math.max(1, int(math.round(math.sqrt(trendLen))))
+tLag = math.max(1, int(math.floor((trendLen - 1) / 2.0)))
+tTmaA = math.max(1, int(math.ceil(trendLen / 2.0)))
+tTmaB = int(math.floor(trendLen / 2.0)) + 1
+tSma = ta.sma(close, trendLen)
+tE1 = ta.ema(close, trendLen)
+tE2 = ta.ema(tE1, trendLen)
+tE3 = ta.ema(tE2, trendLen)
+tE4 = ta.ema(tE3, trendLen)
+tE5 = ta.ema(tE4, trendLen)
+tE6 = ta.ema(tE5, trendLen)
+tDema = 2 * tE1 - tE2
+tTema = 3 * tE1 - 3 * tE2 + tE3
+tT3 = t3c1 * tE6 + t3c2 * tE5 + t3c3 * tE4 + t3c4 * tE3
+tWma = ta.wma(close, trendLen)
+tVwma = ta.vwma(close, trendLen)
+tHma = ta.hma(close, trendLen)
+tEhma = ta.ema(2 * ta.ema(close, tHalf) - tE1, tSqrt)
+tRma = ta.rma(close, trendLen)
+tAlma = ta.alma(close, trendLen, 0.85, 6)
+tLsma = ta.linreg(close, trendLen, 0)
+tTma = ta.sma(ta.sma(close, tTmaA), tTmaB)
+tZlema = ta.ema(close + (close - close[tLag]), trendLen)
+// KAMA (efficiency ratio, fast 2 / slow 30)
+var float tKama = na
+tKChange = math.abs(close - close[trendLen])
+tKNoise = math.sum(math.abs(close - close[1]), trendLen)
+if not na(tKChange) and not na(tKNoise)
+    tKEr = tKNoise != 0 ? tKChange / tKNoise : 0.0
+    tKSc = math.pow(tKEr * (2.0 / 3.0 - 2.0 / 31.0) + 2.0 / 31.0, 2)
+    tKama := na(tKama) ? close : tKama + tKSc * (close - tKama)
+// McGinley dynamic
+var float tMcg = na
+if na(tMcg)
+    tMcg := tE1
+else if tMcg != 0
+    tMcg := tMcg + (close - tMcg) / (trendLen * math.pow(close / tMcg, 4))
+// JMA (public approximation of Jurik's moving average)
+tJBeta = 0.45 * (trendLen - 1) / (0.45 * (trendLen - 1) + 2)
+tJAlpha = math.pow(tJBeta, jmaPower)
+var float tJ0 = na
+var float tJ1 = 0.0
+var float tJ2 = 0.0
+var float tJma = na
+tJ0 := (1 - tJAlpha) * close + tJAlpha * nz(tJ0, close)
+tJ1 := (close - tJ0) * (1 - tJBeta) + tJBeta * tJ1
+tJ2 := (tJ0 + jmaPhaseRatio * tJ1 - nz(tJma, close)) * math.pow(1 - tJAlpha, 2) + math.pow(tJAlpha, 2) * tJ2
+tJma := tJ2 + nz(tJma, close)
+// VIDYA (CMO 9)
+var float tVid = na
+tVA = 2.0 / (trendLen + 1)
+tVid := na(tVid) ? close : tVA * cmoK * close + (1 - tVA * cmoK) * tVid
+trendMA = trendType == "SMA" ? tSma : trendType == "EMA" ? tE1 : trendType == "DEMA" ? tDema : trendType == "TEMA" ? tTema : trendType == "WMA" ? tWma : trendType == "VWMA" ? tVwma : trendType == "HMA" ? tHma : trendType == "EHMA" ? tEhma : trendType == "RMA" ? tRma : trendType == "ALMA" ? tAlma : trendType == "LSMA" ? tLsma : trendType == "TMA" ? tTma : trendType == "ZLEMA" ? tZlema : trendType == "T3" ? tT3 : trendType == "KAMA" ? tKama : trendType == "McGinley" ? tMcg : trendType == "JMA" ? tJma : trendType == "VIDYA" ? tVid : tE1
 
-vidya(float src, int len) =>
-    float k = math.abs(nz(ta.cmo(src, 9))) / 100.0
-    float a = 2.0 / (len + 1)
-    var float v = na
-    v := na(v) ? src : a * k * src + (1 - a * k) * v
-    v
+plot(showMAs ? fastMA : na, "Fast MA", color = color.aqua, linewidth = 1)
+plot(showMAs ? slowMA : na, "Slow MA", color = color.orange, linewidth = 2)
+plot(showMAs ? trendMA : na, "Trend MA", color = color.purple, linewidth = 2)
 
-t3(float src, int len, float f) =>
-    float e1 = ta.ema(src, len)
-    float e2 = ta.ema(e1, len)
-    float e3 = ta.ema(e2, len)
-    float e4 = ta.ema(e3, len)
-    float e5 = ta.ema(e4, len)
-    float e6 = ta.ema(e5, len)
-    float c1 = -f * f * f
-    float c2 = 3 * f * f + 3 * f * f * f
-    float c3 = -6 * f * f - 3 * f - 3 * f * f * f
-    float c4 = 1 + 3 * f + f * f * f + 3 * f * f
-    c1 * e6 + c2 * e5 + c3 * e4 + c4 * e3
-
-ma(string t, float src, int len) =>
-    switch t
-        "SMA"         => ta.sma(src, len)
-        "EMA"         => ta.ema(src, len)
-        "DEMA"        =>
-            e = ta.ema(src, len)
-            2 * e - ta.ema(e, len)
-        "TEMA"        =>
-            e1 = ta.ema(src, len)
-            e2 = ta.ema(e1, len)
-            3 * e1 - 3 * e2 + ta.ema(e2, len)
-        "WMA"         => ta.wma(src, len)
-        "VWMA"        => ta.vwma(src, len)
-        "HMA"         => ta.hma(src, len)
-        "EHMA"        => ta.ema(2 * ta.ema(src, math.max(1, int(len / 2))) - ta.ema(src, len), math.max(1, int(math.round(math.sqrt(len)))))
-        "RMA (SMMA)"  => ta.rma(src, len)
-        "ALMA"        => ta.alma(src, len, 0.85, 6)
-        "LSMA"        => ta.linreg(src, len, 0)
-        "TMA"         => ta.sma(ta.sma(src, int(math.ceil(len / 2.0))), int(math.floor(len / 2.0)) + 1)
-        "ZLEMA"       => ta.ema(src + (src - src[int(math.floor((len - 1) / 2.0))]), len)
-        "T3"          => t3(src, len, t3Factor)
-        "KAMA"        => kama(src, len)
-        "McGinley"    => mcginley(src, len)
-        "JMA (Jurik)" => jma(src, len, jmaPhase, jmaPower)
-        "VIDYA"       => vidya(src, len)
-        => ta.ema(src, len)
-
-fastMA  = ma(fastType, maSrc, fastLen)
-slowMA  = ma(slowType, maSrc, slowLen)
-trendMA = ma(trendType, maSrc, trendLen)
-
-plot(showMAs ? fastMA : na, "Fast MA", color = color.new(color.aqua, 0), linewidth = 1)
-plot(showMAs ? slowMA : na, "Slow MA", color = color.new(color.orange, 0), linewidth = 2)
-plot(showMAs ? trendMA : na, "Trend MA", color = color.new(color.purple, 0), linewidth = 2)
-
-// ───────── Confirmation ─────────
+// ---------- Confirmation ----------
 atr = ta.atr(atrLen)
 [diPlus, diMinus, adx] = ta.dmi(adxLen, adxLen)
 rsi = ta.rsi(close, rsiLen)
 avgVol = ta.sma(volume, volLen)
+swingLow = ta.lowest(low, swingBars)
+swingHigh = ta.highest(high, swingBars)
 
 crossUp = ta.crossover(fastMA, slowMA)
 crossDn = ta.crossunder(fastMA, slowMA)
-
 trendOkL = not useTrend or (close > trendMA and trendMA > trendMA[slopeBars])
 trendOkS = not useTrend or (close < trendMA and trendMA < trendMA[slopeBars])
-adxOkL   = not useAdx or (adx >= adxMin and diPlus > diMinus)
-adxOkS   = not useAdx or (adx >= adxMin and diMinus > diPlus)
-rsiOkL   = not useRsi or (rsi > 50 and rsi < rsiOB)
-rsiOkS   = not useRsi or (rsi < 50 and rsi > rsiOS)
-volOk    = not useVol or (not na(avgVol) and volume > avgVol)
-ready    = not na(fastMA) and not na(slowMA) and not na(trendMA) and not na(atr)
+adxOkL = not useAdx or (adx >= adxMin and diPlus > diMinus)
+adxOkS = not useAdx or (adx >= adxMin and diMinus > diPlus)
+rsiOkL = not useRsi or (rsi > 50 and rsi < rsiOB)
+rsiOkS = not useRsi or (rsi < 50 and rsi > rsiOS)
+volOk = not useVol or (volume > avgVol)
+ready = not na(fastMA) and not na(slowMA) and not na(trendMA) and not na(atr)
 
-buySignal  = barstate.isconfirmed and ready and allowLong and crossUp and trendOkL and adxOkL and rsiOkL and volOk
+buySignal = barstate.isconfirmed and ready and allowLong and crossUp and trendOkL and adxOkL and rsiOkL and volOk
 sellSignal = barstate.isconfirmed and ready and allowShort and crossDn and trendOkS and adxOkS and rsiOkS and volOk
 
-// ───────── Trade state ─────────
-var int   pos = 0          // 1 long, -1 short, 0 flat
+plotshape(buySignal, "BUY", shape.triangleup, location.belowbar, color.lime, size = size.small)
+plotshape(sellSignal, "SELL", shape.triangledown, location.abovebar, color.red, size = size.small)
+
+// ---------- Trade state ----------
+var int pos = 0
 var float entry = na
 var float stop = na
 var float initStop = na
 var float tp1 = na
 var float tp2 = na
-var bool  tp1Hit = false
-var int   entryBar = na
-
-// Drawings of the open trade
-var box   rewardBox = na
-var box   riskBox = na
-var line  entryLn = na
-var line  stopLn = na
-var line  tp1Ln = na
-var line  tp2Ln = na
-var label infoLb = na
-var array<box>   oldBoxes = array.new<box>()
-var array<line>  oldLines = array.new<line>()
-var array<label> oldLabels = array.new<label>()
-
-// Stats (closed trades on loaded history)
-var int   nTrades = 0
-var int   nWins = 0
+var bool tp1Hit = false
+var int entryBar = 0
+var box rewardBox = na
+var box riskBox = na
+var line entryLn = na
+var line stopLn = na
+var line tp1Ln = na
+var line tp2Ln = na
+var int nTrades = 0
+var int nWins = 0
 var float sumR = 0.0
-var float grossWinR = 0.0
-var float grossLossR = 0.0
-var string lastExit = ""
-
-fmt(float v) => str.tostring(v, format.mintick)
-signed(float v) => (v >= 0 ? "+" : "") + str.tostring(v, "#.##")
-rupees(float pts) => rupeesPerPoint > 0 ? " (Rs " + str.tostring(math.round(pts * rupeesPerPoint)) + "/lot)" : ""
-
-swingLow  = ta.lowest(low, swingBars)
-swingHigh = ta.highest(high, swingBars)
+var float winR = 0.0
+var float lossR = 0.0
+var string lastExit = "-"
 
 if barstate.isconfirmed
-    // 1) Manage the open trade on bars after the entry bar.
     float exitPx = na
     string exitWhy = ""
+
+    // 1) Manage the open trade (from the bar after entry).
     if pos != 0 and bar_index > entryBar
-        bool stopHit = pos > 0 ? low <= stop : high >= stop
-        bool tp2HitNow = pos > 0 ? high >= tp2 : low <= tp2
+        stopHit = pos > 0 ? low <= stop : high >= stop
+        tgtHit = pos > 0 ? high >= tp2 : low <= tp2
         if stopHit
-            // A gap through the stop fills at the open, not at the stop.
             exitPx := pos > 0 ? math.min(stop, open) : math.max(stop, open)
             exitWhy := tp1Hit and beAfterTp1 ? "BE" : "SL"
-        else if tp2HitNow
+        else if tgtHit
             exitPx := pos > 0 ? math.max(tp2, open) : math.min(tp2, open)
             exitWhy := "TP2"
         else
-            if not tp1Hit and (pos > 0 ? high >= tp1 : low <= tp1)
+            tp1Now = pos > 0 ? high >= tp1 : low <= tp1
+            if not tp1Hit and tp1Now
                 tp1Hit := true
-                oldLabels.push(label.new(bar_index, tp1, "TP1", color = color.new(color.green, 30), textcolor = color.white, style = pos > 0 ? label.style_label_down : label.style_label_up, size = size.tiny))
+                label.new(bar_index, tp1, "TP1", color = color.green, textcolor = color.white, style = pos > 0 ? label.style_label_down : label.style_label_up, size = size.tiny)
                 if beAfterTp1
                     stop := entry
                     line.set_x2(stopLn, bar_index)
-                    oldLines.push(stopLn)
                     stopLn := line.new(bar_index, entry, bar_index + 1, entry, color = color.yellow, width = 2, style = line.style_dotted)
             if (pos > 0 and sellSignal) or (pos < 0 and buySignal)
                 exitPx := close
-                exitWhy := "Opp signal"
-            else if maExit and (pos > 0 ? close < slowMA : close > slowMA)
+                exitWhy := "Opposite signal"
+            else if maExit and ((pos > 0 and close < slowMA) or (pos < 0 and close > slowMA))
                 exitPx := close
                 exitWhy := "MA exit"
 
-    // 2) Close the trade, record the result, archive its drawings.
+    // 2) Close the trade and record the result in R.
     if not na(exitPx)
-        float risk = math.abs(entry - initStop)
-        float r = risk > 0 ? pos * (exitPx - entry) / risk : 0.0
-        nTrades += 1
-        sumR += r
+        riskPts = math.abs(entry - initStop)
+        r = riskPts > 0 ? pos * (exitPx - entry) / riskPts : 0.0
+        nTrades := nTrades + 1
+        sumR := sumR + r
         if r > 0
-            nWins += 1
-            grossWinR += r
+            nWins := nWins + 1
+            winR := winR + r
         else
-            grossLossR += -r
+            lossR := lossR - r
+        rTxt = (r >= 0 ? "+" : "") + str.tostring(r, "#.##") + "R"
+        lastExit := exitWhy + " " + rTxt
         box.set_right(rewardBox, bar_index)
         box.set_right(riskBox, bar_index)
         line.set_x2(entryLn, bar_index)
         line.set_x2(stopLn, bar_index)
         line.set_x2(tp1Ln, bar_index)
         line.set_x2(tp2Ln, bar_index)
-        lastExit := exitWhy + " " + signed(r) + "R"
-        oldLabels.push(label.new(bar_index, exitPx, "EXIT " + exitWhy + "\n" + signed(r) + "R", color = r > 0 ? color.new(color.green, 10) : color.new(color.red, 10), textcolor = color.white, style = pos > 0 ? label.style_label_down : label.style_label_up, size = size.small))
-        oldBoxes.push(rewardBox)
-        oldBoxes.push(riskBox)
-        oldLines.push(entryLn)
-        oldLines.push(stopLn)
-        oldLines.push(tp1Ln)
-        oldLines.push(tp2Ln)
-        oldLabels.push(infoLb)
-        while oldBoxes.size() > keepTrades * 2
-            box.delete(oldBoxes.shift())
-        while oldLines.size() > keepTrades * 5
-            line.delete(oldLines.shift())
-        while oldLabels.size() > keepTrades * 3
-            label.delete(oldLabels.shift())
+        label.new(bar_index, exitPx, "EXIT " + exitWhy + "\n" + rTxt, color = r > 0 ? color.green : color.red, textcolor = color.white, style = pos > 0 ? label.style_label_down : label.style_label_up, size = size.small)
         pos := 0
         tp1Hit := false
 
-    // 3) New entries (also the reversal after an opposite-signal exit).
-    int dir = pos == 0 ? (buySignal ? 1 : sellSignal ? -1 : 0) : 0
-    if dir != 0
-        float e = close
-        float s = stopMode == "ATR" ? e - dir * atr * atrMult : dir > 0 ? swingLow - atr * swingBufAtr : swingHigh + atr * swingBufAtr
-        if dir * (e - s) <= 0
-            s := e - dir * atr * atrMult
-        float risk = dir * (e - s)
-        pos := dir
+    // 3) Open a new trade (also the reversal after an opposite-signal exit).
+    newDir = pos == 0 and buySignal ? 1 : pos == 0 and sellSignal ? -1 : 0
+    if newDir != 0
+        e = close
+        s = stopMode == "ATR" ? e - newDir * atr * atrMult : newDir > 0 ? swingLow - atr * swingBuf : swingHigh + atr * swingBuf
+        if newDir * (e - s) <= 0
+            s := e - newDir * atr * atrMult
+        riskPts = newDir * (e - s)
+        pos := newDir
         entry := e
         stop := s
         initStop := s
-        tp1 := e + dir * risk * tp1R
-        tp2 := e + dir * risk * tp2R
+        tp1 := e + newDir * riskPts * tp1R
+        tp2 := e + newDir * riskPts * tp2R
         tp1Hit := false
         entryBar := bar_index
-        rewardBox := box.new(bar_index, math.max(e, tp2), bar_index + 1, math.min(e, tp2), border_color = color.new(color.green, 40), bgcolor = color.new(color.green, 82))
-        riskBox := box.new(bar_index, math.max(e, s), bar_index + 1, math.min(e, s), border_color = color.new(color.red, 40), bgcolor = color.new(color.red, 82))
+        rewardBox := box.new(bar_index, math.max(e, tp2), bar_index + 1, math.min(e, tp2), border_color = color.green, bgcolor = color.new(color.green, 80))
+        riskBox := box.new(bar_index, math.max(e, s), bar_index + 1, math.min(e, s), border_color = color.red, bgcolor = color.new(color.red, 80))
         entryLn := line.new(bar_index, e, bar_index + 1, e, color = color.gray, width = 2)
         stopLn := line.new(bar_index, s, bar_index + 1, s, color = color.red, width = 2)
-        tp1Ln := line.new(bar_index, tp1, bar_index + 1, tp1, color = color.new(color.green, 30), style = line.style_dashed)
+        tp1Ln := line.new(bar_index, tp1, bar_index + 1, tp1, color = color.green, width = 1, style = line.style_dashed)
         tp2Ln := line.new(bar_index, tp2, bar_index + 1, tp2, color = color.green, width = 2)
-        string txt = (dir > 0 ? "BUY" : "SELL") + " @ " + fmt(e) + "\nSL " + fmt(s) + "  |  risk " + fmt(risk) + " pts" + rupees(risk) + "\nTP1 " + fmt(tp1) + " (" + str.tostring(tp1R, "#.##") + "R)\nTP2 " + fmt(tp2) + " (" + str.tostring(tp2R, "#.##") + "R)" + rupees(risk * tp2R) + "\nR:R = 1:" + str.tostring(tp2R, "#.##")
-        infoLb := label.new(bar_index, dir > 0 ? math.min(s, low) : math.max(s, high), txt, color = dir > 0 ? color.new(color.green, 15) : color.new(color.red, 15), textcolor = color.white, style = dir > 0 ? label.style_label_up : label.style_label_down, size = size.small)
+        rupeeTxt = rupeesPerPoint > 0 ? "\nRisk Rs " + str.tostring(math.round(riskPts * rupeesPerPoint)) + " / Reward Rs " + str.tostring(math.round(riskPts * tp2R * rupeesPerPoint)) + " per lot" : ""
+        txt = (newDir > 0 ? "BUY " : "SELL ") + str.tostring(math.round_to_mintick(e)) + "\nSL " + str.tostring(math.round_to_mintick(s)) + " (" + str.tostring(math.round_to_mintick(riskPts)) + " pts)" + "\nTP1 " + str.tostring(math.round_to_mintick(tp1)) + "  TP2 " + str.tostring(math.round_to_mintick(tp2)) + "\nR:R 1:" + str.tostring(tp2R, "#.##") + rupeeTxt
+        label.new(bar_index, newDir > 0 ? math.min(s, low) : math.max(s, high), txt, color = newDir > 0 ? color.green : color.red, textcolor = color.white, style = newDir > 0 ? label.style_label_up : label.style_label_down, size = size.small)
 
-    // 4) Stretch the open trade's drawings to the current bar.
+    // 4) Stretch the open trade's drawings to the latest bar.
     if pos != 0
         box.set_right(rewardBox, bar_index + 1)
         box.set_right(riskBox, bar_index + 1)
@@ -317,56 +369,24 @@ if barstate.isconfirmed
         line.set_x2(tp1Ln, bar_index + 1)
         line.set_x2(tp2Ln, bar_index + 1)
 
-plotshape(buySignal, "BUY signal", shape.triangleup, location.belowbar, color.lime, size = size.small)
-plotshape(sellSignal, "SELL signal", shape.triangledown, location.abovebar, color.red, size = size.small)
-
-// ───────── Panel ─────────
-mark(bool ok) => ok ? "OK" : "--"
-var table panel = table.new(position.top_right, 3, 12, frame_color = color.gray, frame_width = 1, border_color = color.new(color.gray, 70), border_width = 1)
+// ---------- Panel ----------
+var table panel = table.new(position.top_right, 2, 9, bgcolor = color.new(color.black, 20), frame_color = color.gray, frame_width = 1)
 if barstate.islast and showPanel
-    color hdr = color.new(color.gray, 20)
-    table.cell(panel, 0, 0, "Check (this bar)", text_color = color.white, bgcolor = hdr)
-    table.cell(panel, 1, 0, "BUY", text_color = color.white, bgcolor = color.new(color.green, 30))
-    table.cell(panel, 2, 0, "SELL", text_color = color.white, bgcolor = color.new(color.red, 30))
-    table.cell(panel, 0, 1, "MA cross (" + fastType + " " + str.tostring(fastLen) + " / " + slowType + " " + str.tostring(slowLen) + ")")
-    table.cell(panel, 1, 1, crossUp ? "OK" : fastMA > slowMA ? "above" : "--")
-    table.cell(panel, 2, 1, crossDn ? "OK" : fastMA < slowMA ? "below" : "--")
-    table.cell(panel, 0, 2, "Trend " + trendType + " " + str.tostring(trendLen) + (useTrend ? "" : " (off)"))
-    table.cell(panel, 1, 2, mark(trendOkL))
-    table.cell(panel, 2, 2, mark(trendOkS))
-    table.cell(panel, 0, 3, "ADX " + str.tostring(adx, "#.#") + (useAdx ? "" : " (off)"))
-    table.cell(panel, 1, 3, mark(adxOkL))
-    table.cell(panel, 2, 3, mark(adxOkS))
-    table.cell(panel, 0, 4, "RSI " + str.tostring(rsi, "#.#") + (useRsi ? "" : " (off)"))
-    table.cell(panel, 1, 4, mark(rsiOkL))
-    table.cell(panel, 2, 4, mark(rsiOkS))
-    table.cell(panel, 0, 5, "Volume" + (useVol ? "" : " (off)"))
-    table.cell(panel, 1, 5, mark(volOk))
-    table.cell(panel, 2, 5, mark(volOk))
-    string posTxt = pos > 0 ? "LONG @ " + fmt(entry) : pos < 0 ? "SHORT @ " + fmt(entry) : "Flat"
-    table.cell(panel, 0, 6, "Position", text_color = color.white, bgcolor = hdr)
-    table.cell(panel, 1, 6, posTxt, text_color = color.white, bgcolor = pos > 0 ? color.new(color.green, 30) : pos < 0 ? color.new(color.red, 30) : hdr)
-    table.merge_cells(panel, 1, 6, 2, 6)
-    table.cell(panel, 0, 7, "Stop / TP1 / TP2")
-    table.cell(panel, 1, 7, pos != 0 ? fmt(stop) + " / " + fmt(tp1) + " / " + fmt(tp2) : "-")
-    table.merge_cells(panel, 1, 7, 2, 7)
-    float openR = pos != 0 and math.abs(entry - initStop) > 0 ? pos * (close - entry) / math.abs(entry - initStop) : na
-    table.cell(panel, 0, 8, "Open P/L")
-    table.cell(panel, 1, 8, na(openR) ? "-" : signed(openR) + "R" + rupees(pos * (close - entry)))
-    table.merge_cells(panel, 1, 8, 2, 8)
-    table.cell(panel, 0, 9, "Closed trades (loaded bars)", text_color = color.white, bgcolor = hdr)
-    table.cell(panel, 1, 9, str.tostring(nTrades) + " | win " + (nTrades > 0 ? str.tostring(100.0 * nWins / nTrades, "#") + "%" : "-"), text_color = color.white, bgcolor = hdr)
-    table.merge_cells(panel, 1, 9, 2, 9)
-    table.cell(panel, 0, 10, "Net R | avg R | profit factor")
-    table.cell(panel, 1, 10, signed(sumR) + " | " + (nTrades > 0 ? signed(sumR / nTrades) : "-") + " | " + (grossLossR > 0 ? str.tostring(grossWinR / grossLossR, "#.##") : "-"))
-    table.merge_cells(panel, 1, 10, 2, 10)
-    table.cell(panel, 0, 11, "Last exit")
-    table.cell(panel, 1, 11, lastExit == "" ? "-" : lastExit)
-    table.merge_cells(panel, 1, 11, 2, 11)
-
-// Data window values
-plot(pos, "DATA | Position (1/-1/0)", display = display.data_window)
-plot(pos != 0 ? stop : na, "DATA | Stop", display = display.data_window)
-plot(pos != 0 ? tp2 : na, "DATA | Target", display = display.data_window)
-plot(adx, "DATA | ADX", display = display.data_window)
-plot(rsi, "DATA | RSI", display = display.data_window)
+    table.cell(panel, 0, 0, "MA " + fastType + str.tostring(fastLen) + " / " + slowType + str.tostring(slowLen), text_color = color.white)
+    table.cell(panel, 1, 0, fastMA > slowMA ? "Fast above" : "Fast below", text_color = fastMA > slowMA ? color.lime : color.red)
+    table.cell(panel, 0, 1, "BUY checks (trend/ADX/RSI/vol)", text_color = color.white)
+    table.cell(panel, 1, 1, (trendOkL ? "Y" : "n") + " / " + (adxOkL ? "Y" : "n") + " / " + (rsiOkL ? "Y" : "n") + " / " + (volOk ? "Y" : "n"), text_color = color.lime)
+    table.cell(panel, 0, 2, "SELL checks (trend/ADX/RSI/vol)", text_color = color.white)
+    table.cell(panel, 1, 2, (trendOkS ? "Y" : "n") + " / " + (adxOkS ? "Y" : "n") + " / " + (rsiOkS ? "Y" : "n") + " / " + (volOk ? "Y" : "n"), text_color = color.red)
+    table.cell(panel, 0, 3, "ADX / RSI", text_color = color.white)
+    table.cell(panel, 1, 3, str.tostring(adx, "#.#") + " / " + str.tostring(rsi, "#.#"), text_color = color.white)
+    table.cell(panel, 0, 4, "Position", text_color = color.white)
+    table.cell(panel, 1, 4, pos > 0 ? "LONG " + str.tostring(math.round_to_mintick(entry)) : pos < 0 ? "SHORT " + str.tostring(math.round_to_mintick(entry)) : "Flat", text_color = pos > 0 ? color.lime : pos < 0 ? color.red : color.white)
+    table.cell(panel, 0, 5, "Stop / TP1 / TP2", text_color = color.white)
+    table.cell(panel, 1, 5, pos != 0 ? str.tostring(math.round_to_mintick(stop)) + " / " + str.tostring(math.round_to_mintick(tp1)) + " / " + str.tostring(math.round_to_mintick(tp2)) : "-", text_color = color.white)
+    table.cell(panel, 0, 6, "Closed trades / win %", text_color = color.white)
+    table.cell(panel, 1, 6, str.tostring(nTrades) + " / " + (nTrades > 0 ? str.tostring(100.0 * nWins / nTrades, "#") + "%" : "-"), text_color = color.white)
+    table.cell(panel, 0, 7, "Net R / profit factor", text_color = color.white)
+    table.cell(panel, 1, 7, str.tostring(sumR, "#.#") + "R / " + (lossR > 0 ? str.tostring(winR / lossR, "#.##") : "-"), text_color = sumR >= 0 ? color.lime : color.red)
+    table.cell(panel, 0, 8, "Last exit", text_color = color.white)
+    table.cell(panel, 1, 8, lastExit, text_color = color.white)

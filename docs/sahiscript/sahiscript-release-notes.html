@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SahiScript release notes | Sahi</title>
+    <meta
+      name="description"
+      content="What ships in the first release of SahiScript: the language, its built-in functions, inputs, market data access and the editor, plus what is not supported yet."
+    />
+    <link
+      rel="canonical"
+      href="https://web.sahi.com/static/sahiscript-release-notes.html"
+    />
+    <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#12161d" media="(prefers-color-scheme: dark)" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Sahi" />
+    <meta property="og:title" content="SahiScript release notes" />
+    <meta
+      property="og:description"
+      content="What ships in the first release of SahiScript: the language, its built-in functions, inputs, market data access and the editor, plus what is not supported yet."
+    />
+    <meta
+      property="og:url"
+      content="https://web.sahi.com/static/sahiscript-release-notes.html"
+    />
+    <meta property="og:image" content="https://web.sahi.com/icons/Icon-512.png" />
+    <meta name="twitter:card" content="summary" />
+
+    <link rel="icon" type="image/x-icon" href="/icons/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="sahiscript.css" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "headline": "SahiScript release notes",
+        "description": "What ships in the first release of SahiScript: the language, its built-in functions, inputs, market data access and the editor, plus what is not supported yet.",
+        "url": "https://web.sahi.com/static/sahiscript-release-notes.html",
+        "inLanguage": "en",
+        "publisher": { "@type": "Organization", "name": "Sahi" }
+      }
+    </script>
+
+    <!-- Applies the stored theme before first paint; not deferred on purpose. -->
+    <script src="sahiscript-theme.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="site-header__inner">
+        <a class="brand" href="/">
+          <span class="brand__mark" aria-hidden="true"></span>
+          <span>Sahi<span class="brand__script">Script</span></span>
+        </a>
+        <nav class="site-nav" aria-label="SahiScript">
+          <a href="sahiscript-documentation.html">Documentation</a>
+          <a href="sahiscript-faq.html">FAQ</a>
+          <a href="sahiscript-release-notes.html" aria-current="page">Release notes</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <h1 class="page-title">Release notes</h1>
+      <p class="lede">
+        Everything that ships in the first release of SahiScript.
+      </p>
+
+      <section>
+        <h2>Initial release</h2>
+        <p>
+          SahiScript is the scripting language that powers Sahi charts. Every
+          built-in indicator on a Sahi chart is itself a SahiScript program, so
+          whatever they can do, your own scripts can do as well.
+        </p>
+
+        <h3>A familiar language</h3>
+        <p>
+          SahiScript is compatible with Pine v6 syntax, so scripts written for
+          other charting platforms generally run with little or no modification.
+          The <code>//@version=6</code> header is accepted but not required.
+        </p>
+        <ul>
+          <li>
+            User-defined functions, user-defined types and methods, enums and
+            tuples
+          </li>
+          <li>
+            <code>if</code> / <code>switch</code>, <code>for</code>,
+            <code>for…in</code> and <code>while</code> loops
+          </li>
+          <li>
+            Series and persistent state with <code>var</code> and
+            <code>varip</code>
+          </li>
+        </ul>
+
+        <h3>Built-in functions</h3>
+        <ul>
+          <li>
+            <strong>Technical analysis</strong> — over 60 <code>ta.*</code>
+            functions, covering moving averages (<code>ema</code>,
+            <code>sma</code>, <code>rma</code>, <code>wma</code>,
+            <code>vwma</code>, <code>hma</code>, <code>alma</code>), oscillators
+            (<code>rsi</code>, <code>macd</code>, <code>stoch</code>,
+            <code>cci</code>, <code>mfi</code>, <code>tsi</code>,
+            <code>wpr</code>), bands and channels (<code>bb</code>,
+            <code>kc</code>, <code>supertrend</code>, <code>dmi</code>),
+            volume (<code>obv</code>, <code>vwap</code>, <code>accdist</code>,
+            <code>pvt</code>), statistics (<code>stdev</code>,
+            <code>correlation</code>, <code>linreg</code>,
+            <code>percentile</code>) and structure (<code>pivothigh</code>,
+            <code>pivotlow</code>, <code>highest</code>, <code>lowest</code>,
+            <code>crossover</code>, <code>barssince</code>,
+            <code>valuewhen</code>)
+          </li>
+          <li>
+            <strong>Math and strings</strong> — the full <code>math.*</code> and
+            <code>str.*</code> libraries
+          </li>
+          <li>
+            <strong>Collections</strong> — arrays, maps and matrices, including
+            typed constructors, sorting, searching and matrix algebra
+          </li>
+          <li>
+            <strong>Drawing</strong> — lines, labels, boxes, tables, linefills
+            and polylines
+          </li>
+        </ul>
+
+        <h3>Inputs</h3>
+        <p>
+          Scripts expose settings through <code>input.int</code>,
+          <code>input.float</code>, <code>input.bool</code>,
+          <code>input.string</code>, <code>input.color</code>,
+          <code>input.source</code>, <code>input.symbol</code>,
+          <code>input.timeframe</code>, <code>input.session</code>,
+          <code>input.price</code>, <code>input.time</code>,
+          <code>input.text_area</code> and <code>input.enum</code>.
+        </p>
+        <p>
+          <code>input.expiry</code> is unique to Sahi: it allows a script to
+          take a derivatives expiry as a setting, which has no equivalent on
+          other platforms.
+        </p>
+
+        <h3>Market data</h3>
+        <ul>
+          <li>
+            <code>request.security</code> and
+            <code>request.security_lower_tf</code> for multi-timeframe and
+            multi-symbol analysis
+          </li>
+          <li>
+            <code>request.instrument</code> and
+            <code>request.instrument_lower_tf</code> for Sahi instruments
+          </li>
+          <li>
+            Options data through <code>request.pcr</code>,
+            <code>request.oi_change_pcr</code> and
+            <code>request.volume_pcr</code>
+          </li>
+        </ul>
+
+        <h3>The editor</h3>
+        <p>
+          Scripts are written in the built-in code editor, which provides
+          autocomplete, hover documentation, signature help, and live error and
+          warning reporting as you type. A script can be applied to the chart
+          without leaving the editor, and the editor itself can be docked beside
+          or below the chart while you work.
+        </p>
+
+        <h3>Performance</h3>
+        <p>
+          Scripts execute within milliseconds, but scripts using
+          <code>request.security</code> can trigger network calls to fetch market
+          data for the requested symbol and timeframe, so results may take
+          longer to load.
+        </p>
+      </section>
+
+      <section>
+        <h2>Not supported yet</h2>
+        <p>
+          The first release covers indicators. The following are recognised by
+          the language but are not available to write scripts against yet, and
+          are planned for a future release.
+        </p>
+        <ul>
+          <li>
+            <strong>Strategies</strong> — <code>strategy()</code> scripts, order
+            placement and backtest reporting are not supported yet. Scripts in
+            this release are indicators: they calculate and draw, but they do
+            not simulate trades.
+          </li>
+          <li>
+            <strong>Libraries</strong> — scripts cannot yet be published with
+            <code>library()</code> or reused from another script with
+            <code>import</code>. Each script stands on its own for now.
+          </li>
+          <li>
+            <strong>Alerts</strong> — <code>alert()</code> and
+            <code>alertcondition()</code> are accepted so that scripts written
+            elsewhere parse cleanly, but they do not yet trigger notifications.
+          </li>
+        </ul>
+        <p class="note">
+          The complete language reference is still being written. In the
+          meantime, the editor's autocomplete and hover documentation are the
+          most thorough reference available, and the
+          <a href="sahiscript-faq.html">FAQ</a> answers the most common
+          questions.
+        </p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="site-footer__inner">SahiScript · Sahi</div>
+    </footer>
+  </body>
+</html>
