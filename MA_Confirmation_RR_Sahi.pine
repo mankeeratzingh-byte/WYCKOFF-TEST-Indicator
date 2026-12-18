@@ -8,11 +8,20 @@
 //  SELL = mirror image.
 //  ENTRY = close of the signal bar.
 //  STOP  = ATR stop (entry -/+ ATR x mult) or swing stop (lowest low / highest high of N bars -/+ buffer).
-//  TP1   = 1R by default; stop then moves to break-even (optional).
-//  TP2   = 2R by default; final target.
+//  TP1   = 1R marker; optional move of the stop to break-even (off by default).
+//  TP2   = 1.5R by default; final target.
 //  EXIT  = first of: stop, TP2, opposite signal (reverses), optional close back across Slow MA.
 //  If one bar touches both stop and target, the stop is counted first. A gap through a level fills at the open.
 // Stats in the panel exclude brokerage and slippage. This is a rule set, not a guarantee.
+//
+// BACKTEST NOTES (research/ in the repo; NIFTY spot, NYMEX crude and natural gas as proxies;
+// filters chosen on the first 60% of data, judged on the last 40%, 0.05R cost per trade):
+//  - Adding filters (ADX 25, rising ADX, candle strength, not-extended, MA slope, daily trend)
+//    cut signals but did NOT raise win rate or profit on the later 40% of data.
+//  - Defaults changed on that evidence: break-even move off (it turned winners into small
+//    losses after costs), TP2 2R -> 1.5R, minimum ADX 20 -> 0. Hourly win rate ~26% -> ~45%.
+//  - Average result per trade stayed near zero on every setting tested: higher win rate, same
+//    (absent) edge. Daily bars were slightly better than hourly, but with few trades.
 
 indicator("MA Confirmation + Risk:Reward (Sahi)", shorttitle = "MA-RR", overlay = true, max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500)
 
@@ -32,7 +41,7 @@ useTrend  = input.bool(true, "Trend filter (price beyond sloping Trend MA)", gro
 slopeBars = input.int(5, "Trend MA slope lookback", minval = 1, group = "Confirmation filters")
 useAdx    = input.bool(true, "ADX filter", group = "Confirmation filters")
 adxLen    = input.int(14, "ADX / DI length", minval = 2, group = "Confirmation filters")
-adxMin    = input.float(20.0, "Minimum ADX", minval = 0.0, group = "Confirmation filters")
+adxMin    = input.float(0.0, "Minimum ADX (0 = DI direction only)", minval = 0.0, group = "Confirmation filters")
 useRsi    = input.bool(true, "RSI filter", group = "Confirmation filters")
 rsiLen    = input.int(14, "RSI length", minval = 2, group = "Confirmation filters")
 rsiOB     = input.float(70.0, "RSI overbought", minval = 50.0, maxval = 100.0, group = "Confirmation filters")
@@ -46,8 +55,8 @@ atrMult   = input.float(1.5, "ATR stop multiple", minval = 0.1, step = 0.1, grou
 swingBars = input.int(10, "Swing stop lookback", minval = 2, group = "Entry, stop, targets")
 swingBuf  = input.float(0.2, "Swing stop buffer (x ATR)", minval = 0.0, step = 0.05, group = "Entry, stop, targets")
 tp1R      = input.float(1.0, "TP1 (R multiple)", minval = 0.1, step = 0.1, group = "Entry, stop, targets")
-tp2R      = input.float(2.0, "TP2 final target (R multiple)", minval = 0.2, step = 0.1, group = "Entry, stop, targets")
-beAfterTp1 = input.bool(true, "Move stop to break-even after TP1", group = "Entry, stop, targets")
+tp2R      = input.float(1.5, "TP2 final target (R multiple)", minval = 0.2, step = 0.1, group = "Entry, stop, targets")
+beAfterTp1 = input.bool(false, "Move stop to break-even after TP1", group = "Entry, stop, targets")
 maExit    = input.bool(false, "Also exit on close back across Slow MA", group = "Entry, stop, targets")
 allowLong = input.bool(true, "Take BUY signals", group = "Entry, stop, targets")
 allowShort = input.bool(true, "Take SELL signals", group = "Entry, stop, targets")
