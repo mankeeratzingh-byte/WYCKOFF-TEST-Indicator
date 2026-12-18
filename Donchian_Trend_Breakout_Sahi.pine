@@ -1,0 +1,172 @@
+//@version=6
+// Donchian Trend Breakout + Risk:Reward | SahiScript
+// Use on DAILY bars. Built for CRUDEOIL and NIFTY futures; NATURALGAS tested weakest (see notes).
+//
+// RULES (closed bars only, so signals do not repaint)
+//  BUY   : close above the highest high of the previous 100 bars, and close above the 200 MA.
+//  SELL  : close below the lowest low of the previous 100 bars, and close below the 200 MA.
+//  ENTRY : close of the breakout bar.
+//  STOP  : entry -/+ 2 x ATR(20). This distance is 1R. The stop does not move.
+//  EXIT  : close below the lowest low of the previous 50 bars (short: above the highest high),
+//          or the stop if hit first. A gap through the stop fills at the open.
+//  There is no fixed target: the exit channel lets winners run. 2R and 3R levels are drawn
+//  for reference only.
+//
+// BACKTEST (research/donchian.py; variants chosen on the first 60% of data, judged on the last
+// 40%; USO / UNG ETFs as proxies for rolled crude / natural gas futures, ^NSEI for NIFTY):
+//  - All 28 parameter variants were profitable on the later data, pooled across the three.
+//  - These defaults, later data: 63 trades, 25% wins, avg win ~5R, avg +0.50R/trade, PF 1.63.
+//    Not statistically significant on its own (t ~1.1): promising, not proven.
+//  - Crude and NIFTY positive in both periods; natural gas ~0 (ETF) to negative (NG=F).
+//  - Expect ~3 losses in 4 trades, losing years (2025: -12R pooled) and long flat stretches.
+//  - Continuous futures charts jump at contract rolls; check any signal near expiry.
+
+indicator("Donchian Trend Breakout + R:R (Sahi)", shorttitle = "Donchian-RR", overlay = true, max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500)
+
+// ---------- Inputs ----------
+entryLen  = input.int(100, "Entry channel (bars)", minval = 5, group = "Rules")
+exitLen   = input.int(50, "Exit channel (bars)", minval = 2, group = "Rules")
+atrLen    = input.int(20, "ATR length", minval = 2, group = "Rules")
+stopAtr   = input.float(2.0, "Stop distance (x ATR)", minval = 0.5, step = 0.25, group = "Rules")
+useMa     = input.bool(true, "Trend filter: longs above MA, shorts below", group = "Rules")
+maLen     = input.int(200, "Trend filter MA length", minval = 10, group = "Rules")
+allowLong = input.bool(true, "Take BUY signals", group = "Rules")
+allowShort = input.bool(true, "Take SELL signals", group = "Rules")
+
+showEntryCh = input.bool(true, "Show entry channel", group = "Display")
+showExitCh  = input.bool(true, "Show active exit level", group = "Display")
+showPanel   = input.bool(true, "Show panel", group = "Display")
+
+rupeesPerPoint = input.float(0.0, "Rupees per 1 point per lot (0 = hide)", minval = 0.0, group = "Position size")
+riskRupees     = input.float(0.0, "Max risk per trade in Rupees (0 = hide lots)", minval = 0.0, group = "Position size")
+
+// ---------- Levels ----------
+entryHigh = ta.highest(high, entryLen)[1]
+entryLow  = ta.lowest(low, entryLen)[1]
+exitHigh  = ta.highest(high, exitLen)[1]
+exitLow   = ta.lowest(low, exitLen)[1]
+atr       = ta.atr(atrLen)
+trendMa   = ta.sma(close, maLen)
+ready     = not na(entryHigh) and not na(exitLow) and not na(atr) and not na(trendMa) and atr > 0
+
+buySignal  = barstate.isconfirmed and ready and allowLong and close > entryHigh and (not useMa or close > trendMa)
+sellSignal = barstate.isconfirmed and ready and allowShort and close < entryLow and (not useMa or close < trendMa)
+
+// ---------- Trade state ----------
+var int pos = 0
+var float entry = na
+var float stop = na
+var float risk = na
+var int entryBar = 0
+var box riskBox = na
+var box rewardBox = na
+var line entryLn = na
+var line stopLn = na
+var line r2Ln = na
+var line r3Ln = na
+var int nTrades = 0
+var int nWins = 0
+var float sumR = 0.0
+var float winR = 0.0
+var float lossR = 0.0
+var float bestR = 0.0
+var string lastExit = "-"
+
+if barstate.isconfirmed
+    bool exitedNow = false
+    // 1) Manage the open trade from the bar after entry.
+    if pos != 0 and bar_index > entryBar
+        float exitPx = na
+        string why = ""
+        stopHit = pos > 0 ? low <= stop : high >= stop
+        chanHit = pos > 0 ? close < exitLow : close > exitHigh
+        if stopHit
+            exitPx := pos > 0 ? math.min(stop, open) : math.max(stop, open)
+            why := "Stop"
+        else if chanHit
+            exitPx := close
+            why := "Channel exit"
+        if not na(exitPx)
+            r = pos * (exitPx - entry) / risk
+            nTrades := nTrades + 1
+            sumR := sumR + r
+            if r > 0
+                nWins := nWins + 1
+                winR := winR + r
+            else
+                lossR := lossR - r
+            if r > bestR
+                bestR := r
+            rTxt = (r >= 0 ? "+" : "") + str.tostring(r, "#.##") + "R"
+            lastExit := why + " " + rTxt
+            box.set_right(riskBox, bar_index)
+            box.set_right(rewardBox, bar_index)
+            line.set_x2(entryLn, bar_index)
+            line.set_x2(stopLn, bar_index)
+            line.set_x2(r2Ln, bar_index)
+            line.set_x2(r3Ln, bar_index)
+            label.new(bar_index, exitPx, "EXIT " + why + "\n" + rTxt, color = r > 0 ? color.green : color.red, textcolor = color.white, style = pos > 0 ? label.style_label_down : label.style_label_up, size = size.small)
+            pos := 0
+            exitedNow := true
+
+    // 2) New entry (not on the same bar as an exit).
+    newDir = pos == 0 and not exitedNow ? (buySignal ? 1 : sellSignal ? -1 : 0) : 0
+    if newDir != 0
+        pos := newDir
+        entry := close
+        risk := stopAtr * atr
+        stop := entry - newDir * risk
+        entryBar := bar_index
+        r2 = entry + newDir * 2 * risk
+        r3 = entry + newDir * 3 * risk
+        riskBox := box.new(bar_index, math.max(entry, stop), bar_index + 1, math.min(entry, stop), border_color = color.red, bgcolor = color.new(color.red, 80))
+        rewardBox := box.new(bar_index, math.max(entry, r2), bar_index + 1, math.min(entry, r2), border_color = color.green, bgcolor = color.new(color.green, 82))
+        entryLn := line.new(bar_index, entry, bar_index + 1, entry, color = color.gray, width = 2)
+        stopLn := line.new(bar_index, stop, bar_index + 1, stop, color = color.red, width = 2)
+        r2Ln := line.new(bar_index, r2, bar_index + 1, r2, color = color.green, width = 1, style = line.style_dashed)
+        r3Ln := line.new(bar_index, r3, bar_index + 1, r3, color = color.green, width = 1, style = line.style_dotted)
+        lotsTxt = rupeesPerPoint > 0 and riskRupees > 0 ? "\nLots for Rs " + str.tostring(riskRupees) + " risk: " + str.tostring(math.floor(riskRupees / (risk * rupeesPerPoint))) : ""
+        rsTxt = rupeesPerPoint > 0 ? "\nRisk per lot Rs " + str.tostring(math.round(risk * rupeesPerPoint)) : ""
+        txt = (newDir > 0 ? "BUY " : "SELL ") + str.tostring(math.round_to_mintick(entry)) + "\nSL " + str.tostring(math.round_to_mintick(stop)) + " (1R = " + str.tostring(math.round_to_mintick(risk)) + " pts)" + "\n2R " + str.tostring(math.round_to_mintick(r2)) + "  3R " + str.tostring(math.round_to_mintick(r3)) + "\nExit: " + str.tostring(exitLen) + "-bar channel" + rsTxt + lotsTxt
+        label.new(bar_index, newDir > 0 ? math.min(stop, low) : math.max(stop, high), txt, color = newDir > 0 ? color.green : color.red, textcolor = color.white, style = newDir > 0 ? label.style_label_up : label.style_label_down, size = size.small)
+
+    // 3) Stretch the open trade's drawings to the latest bar.
+    if pos != 0
+        box.set_right(riskBox, bar_index + 1)
+        box.set_right(rewardBox, bar_index + 1)
+        line.set_x2(entryLn, bar_index + 1)
+        line.set_x2(stopLn, bar_index + 1)
+        line.set_x2(r2Ln, bar_index + 1)
+        line.set_x2(r3Ln, bar_index + 1)
+
+// ---------- Plots ----------
+plot(showEntryCh ? entryHigh : na, "Entry channel high", color = color.new(color.blue, 40), linewidth = 1)
+plot(showEntryCh ? entryLow : na, "Entry channel low", color = color.new(color.blue, 40), linewidth = 1)
+plot(showExitCh and pos > 0 ? exitLow : na, "Exit level (long)", color = color.orange, linewidth = 2, style = plot.style_linebr)
+plot(showExitCh and pos < 0 ? exitHigh : na, "Exit level (short)", color = color.orange, linewidth = 2, style = plot.style_linebr)
+plot(useMa ? trendMa : na, "Trend MA", color = color.new(color.purple, 30), linewidth = 1)
+plotshape(buySignal and pos > 0 and entryBar == bar_index, "BUY", shape.triangleup, location.belowbar, color.lime, size = size.small)
+plotshape(sellSignal and pos < 0 and entryBar == bar_index, "SELL", shape.triangledown, location.abovebar, color.red, size = size.small)
+
+// ---------- Panel ----------
+var table panel = table.new(position.top_right, 2, 9, bgcolor = color.new(color.black, 20), frame_color = color.gray, frame_width = 1)
+if barstate.islast and showPanel
+    openR = pos != 0 ? pos * (close - entry) / risk : na
+    table.cell(panel, 0, 0, "Donchian " + str.tostring(entryLen) + " / " + str.tostring(exitLen), text_color = color.white)
+    table.cell(panel, 1, 0, timeframe.isdaily ? "Daily (tested)" : "Not daily: untested", text_color = timeframe.isdaily ? color.lime : color.orange)
+    table.cell(panel, 0, 1, "Position", text_color = color.white)
+    table.cell(panel, 1, 1, pos > 0 ? "LONG " + str.tostring(math.round_to_mintick(entry)) : pos < 0 ? "SHORT " + str.tostring(math.round_to_mintick(entry)) : "Flat", text_color = pos > 0 ? color.lime : pos < 0 ? color.red : color.white)
+    table.cell(panel, 0, 2, "Stop / exit level", text_color = color.white)
+    table.cell(panel, 1, 2, pos != 0 ? str.tostring(math.round_to_mintick(stop)) + " / " + str.tostring(math.round_to_mintick(pos > 0 ? exitLow : exitHigh)) : "-", text_color = color.white)
+    table.cell(panel, 0, 3, "Open P/L", text_color = color.white)
+    table.cell(panel, 1, 3, na(openR) ? "-" : (openR >= 0 ? "+" : "") + str.tostring(openR, "#.##") + "R", text_color = na(openR) ? color.white : openR >= 0 ? color.lime : color.red)
+    table.cell(panel, 0, 4, "Next BUY above / SELL below", text_color = color.white)
+    table.cell(panel, 1, 4, str.tostring(math.round_to_mintick(entryHigh)) + " / " + str.tostring(math.round_to_mintick(entryLow)), text_color = color.white)
+    table.cell(panel, 0, 5, "Closed trades / win %", text_color = color.white)
+    table.cell(panel, 1, 5, str.tostring(nTrades) + " / " + (nTrades > 0 ? str.tostring(100.0 * nWins / nTrades, "#") + "%" : "-"), text_color = color.white)
+    table.cell(panel, 0, 6, "Avg win / avg loss (R)", text_color = color.white)
+    table.cell(panel, 1, 6, (nWins > 0 ? str.tostring(winR / nWins, "#.##") : "-") + " / " + (nTrades - nWins > 0 ? str.tostring(lossR / (nTrades - nWins), "#.##") : "-"), text_color = color.white)
+    table.cell(panel, 0, 7, "Net R / profit factor / best", text_color = color.white)
+    table.cell(panel, 1, 7, str.tostring(sumR, "#.#") + "R / " + (lossR > 0 ? str.tostring(winR / lossR, "#.##") : "-") + " / " + str.tostring(bestR, "#.#") + "R", text_color = sumR >= 0 ? color.lime : color.red)
+    table.cell(panel, 0, 8, "Last exit", text_color = color.white)
+    table.cell(panel, 1, 8, lastExit, text_color = color.white)

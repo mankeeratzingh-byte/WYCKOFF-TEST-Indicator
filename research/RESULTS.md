@@ -11,6 +11,8 @@ Method: variants chosen on the first 60% of dates, judged on the last 40%. Resul
 | Crude: trade the EIA report hour | `new_entries.py` | Overfit: +0.37R earlier, −0.31R later. Rejected. |
 | Natural gas: fade the MCX-hours overnight gap | `new_entries.py` | Lost on earlier data in every variant. Rejected. |
 
+| Donchian trend breakout, daily (100/50, 2 ATR stop, 200 MA) | `donchian.py` | **Only robust result.** All 28 variants positive on later data; +0.50R/trade, 25% win, avg win ~5R, PF 1.63 (63 later trades, t ~1.1). Crude and NIFTY positive in both periods; natural gas ~0 (UNG) to negative (NG=F). Coded as `Donchian_Trend_Breakout_Sahi.pine`. |
+
 NIFTY ORB detail (stop at range midpoint, entries until 11:15):
 - Cost sensitivity: 0 pts +0.125R, 5 pts +0.061R, 10 pts −0.002R, 15 pts −0.066R per trade.
 - By year at 10 pts: 2024 −0.07R, 2025 +0.09R, 2026 −0.02R. Shorts +0.07R, longs −0.07R (a split, not a rule).

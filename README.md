@@ -39,6 +39,14 @@ File: `MA_Confirmation_RR_Sahi.pine`. Paste it into Sahi's script editor. It has
 - **Panel:** which conditions pass on the current bar, the open position, and stats for closed trades on the loaded bars (count, win %, net R, average R, profit factor). These stats exclude brokerage and slippage.
 - Sahi does not give scripts the contract size (`syminfo.pointvalue` is `na`). Set **Rupees per 1 point per lot** yourself (CRUDEOIL 100, NATURALGAS 1250, NIFTY = current NSE lot size) to see risk in rupees.
 
+## A4. Donchian Trend Breakout + R:R (Sahi) — daily CRUDEOIL / NIFTY
+File: `Donchian_Trend_Breakout_Sahi.pine`. Use on **daily** bars. Not yet compiled on Sahi.
+
+- **BUY** on a close above the 100-bar high (above the 200 MA); **SELL** on a close below the 100-bar low (below the 200 MA). Entry at the close.
+- **Stop** 2 × ATR(20) = 1R, fixed. **Exit** on a close beyond the 50-bar channel, or at the stop. No fixed target: 2R/3R lines are drawn for reference, and the red risk box and green 2R box show R:R on the chart.
+- Panel: position, stop and exit level, open R, next breakout levels, closed-trade stats in R. Optional lot calculator (Rs per point per lot + max Rs risk).
+- Backtest (`research/donchian.py`): all 28 variants profitable on the later 40% of data; defaults +0.50R/trade, 25% win, avg win ≈5R, PF 1.63 on 63 later trades. Not statistically significant alone. Natural gas tested weakest.
+
 ## B. Automatically updated Streamlit stock screener
 
 This project uses daily Yahoo Finance OHLCV data and fetches the current NIFTY 500 symbol list from NSE Indices. If that fails it attempts an alternate live-maintained public index list. It does **not** silently replace 500 symbols with a partial list. `symbols_override.csv` with one column named `Symbol` can override index membership for your own universe.
