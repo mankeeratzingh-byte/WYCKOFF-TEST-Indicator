@@ -9,8 +9,12 @@
 //  STOP  : entry -/+ 2 x ATR(20). This distance is 1R. The stop does not move.
 //  EXIT  : close below the lowest low of the previous 50 bars (short: above the highest high),
 //          or the stop if hit first. A gap through the stop fills at the open.
+//  PYRAMID (default 1 add): when a close reaches +1R, add one more unit at that close and
+//  move the stop for ALL units to the first entry. Total money at risk stays at the original
+//  1R (a gap through the stop can still cost ~2R). With 2 adds, the second comes at +2R and
+//  the stop moves to the second entry.
 //  There is no fixed target: the exit channel lets winners run. 2R and 3R levels are drawn
-//  for reference only.
+//  for reference only. Results are in R of the ORIGINAL risk, all units together.
 //
 // BACKTEST (research/donchian.py; variants chosen on the first 60% of data, judged on the last
 // 40%; USO / UNG ETFs as proxies for rolled crude / natural gas futures, ^NSEI for NIFTY):
@@ -20,6 +24,14 @@
 //  - Crude and NIFTY positive in both periods; natural gas ~0 (ETF) to negative (NG=F).
 //  - Expect ~3 losses in 4 trades, losing years (2025: -12R pooled) and long flat stretches.
 //  - Continuous futures charts jump at contract rolls; check any signal near expiry.
+//
+// RISK:REWARD STUDY (research/donchian_rr.py, donchian_pyramid.py), later 40% of data:
+//  - Tighter stop, break-even at 2R, half off at 2R, chandelier trails: none beat the base.
+//    Half off at 2R cut the average from +0.50R to ~+0.19R per trade.
+//  - 1 risk-neutral add at +1R: +0.50R -> +0.97R per trade, avg win/avg loss 4.8 -> 9.4,
+//    PF 1.63 -> 2.07; earlier data improved too (+0.55R -> +0.97R). Costs: win rate 25% -> 18%,
+//    max drawdown 13.8R -> 21.2R, worst single trade ~-2R on gaps. Crude and NIFTY improved;
+//    natural gas got worse (-0.16R): set adds to 0 on NATURALGAS.
 
 indicator("Donchian Trend Breakout + R:R (Sahi)", shorttitle = "Donchian-RR", overlay = true, max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500)
 
@@ -30,6 +42,7 @@ atrLen    = input.int(20, "ATR length", minval = 2, group = "Rules")
 stopAtr   = input.float(2.0, "Stop distance (x ATR)", minval = 0.5, step = 0.25, group = "Rules")
 useMa     = input.bool(true, "Trend filter: longs above MA, shorts below", group = "Rules")
 maLen     = input.int(200, "Trend filter MA length", minval = 10, group = "Rules")
+maxAdds   = input.int(1, "Pyramid adds (0 = off, tested best: 1)", minval = 0, maxval = 2, group = "Rules")
 allowLong = input.bool(true, "Take BUY signals", group = "Rules")
 allowShort = input.bool(true, "Take SELL signals", group = "Rules")
 
@@ -55,6 +68,9 @@ sellSignal = barstate.isconfirmed and ready and allowShort and close < entryLow 
 // ---------- Trade state ----------
 var int pos = 0
 var float entry = na
+var float entry2 = na
+var float entry3 = na
+var int units = 0
 var float stop = na
 var float risk = na
 var int entryBar = 0
@@ -87,7 +103,7 @@ if barstate.isconfirmed
             exitPx := close
             why := "Channel exit"
         if not na(exitPx)
-            r = pos * (exitPx - entry) / risk
+            r = pos * ((exitPx - entry) + (units >= 2 ? exitPx - entry2 : 0.0) + (units >= 3 ? exitPx - entry3 : 0.0)) / risk
             nTrades := nTrades + 1
             sumR := sumR + r
             if r > 0
@@ -105,15 +121,31 @@ if barstate.isconfirmed
             line.set_x2(stopLn, bar_index)
             line.set_x2(r2Ln, bar_index)
             line.set_x2(r3Ln, bar_index)
-            label.new(bar_index, exitPx, "EXIT " + why + "\n" + rTxt, color = r > 0 ? color.green : color.red, textcolor = color.white, style = pos > 0 ? label.style_label_down : label.style_label_up, size = size.small)
+            label.new(bar_index, exitPx, "EXIT " + why + " (" + str.tostring(units) + (units > 1 ? " units)" : " unit)") + "\n" + rTxt, color = r > 0 ? color.green : color.red, textcolor = color.white, style = pos > 0 ? label.style_label_down : label.style_label_up, size = size.small)
             pos := 0
+            units := 0
             exitedNow := true
+        // Pyramid: add one unit at +1R (and +2R), stop for all units to the previous entry.
+        else if units - 1 < maxAdds and pos * (close - entry) >= units * risk
+            float prevEntry = units == 1 ? entry : entry2
+            if units == 1
+                entry2 := close
+            else
+                entry3 := close
+            units := units + 1
+            stop := prevEntry
+            line.set_x2(stopLn, bar_index)
+            stopLn := line.new(bar_index, stop, bar_index + 1, stop, color = color.yellow, width = 2)
+            label.new(bar_index, close, "ADD #" + str.tostring(units - 1) + " @ " + str.tostring(math.round_to_mintick(close)) + "\nStop all units -> " + str.tostring(math.round_to_mintick(stop)), color = color.new(color.blue, 10), textcolor = color.white, style = pos > 0 ? label.style_label_down : label.style_label_up, size = size.tiny)
 
     // 2) New entry (not on the same bar as an exit).
     newDir = pos == 0 and not exitedNow ? (buySignal ? 1 : sellSignal ? -1 : 0) : 0
     if newDir != 0
         pos := newDir
         entry := close
+        entry2 := na
+        entry3 := na
+        units := 1
         risk := stopAtr * atr
         stop := entry - newDir * risk
         entryBar := bar_index
@@ -151,11 +183,11 @@ plotshape(sellSignal and pos < 0 and entryBar == bar_index, "SELL", shape.triang
 // ---------- Panel ----------
 var table panel = table.new(position.top_right, 2, 9, bgcolor = color.new(color.black, 20), frame_color = color.gray, frame_width = 1)
 if barstate.islast and showPanel
-    openR = pos != 0 ? pos * (close - entry) / risk : na
+    openR = pos != 0 ? pos * ((close - entry) + (units >= 2 ? close - entry2 : 0.0) + (units >= 3 ? close - entry3 : 0.0)) / risk : na
     table.cell(panel, 0, 0, "Donchian " + str.tostring(entryLen) + " / " + str.tostring(exitLen), text_color = color.white)
     table.cell(panel, 1, 0, timeframe.isdaily ? "Daily (tested)" : "Not daily: untested", text_color = timeframe.isdaily ? color.lime : color.orange)
     table.cell(panel, 0, 1, "Position", text_color = color.white)
-    table.cell(panel, 1, 1, pos > 0 ? "LONG " + str.tostring(math.round_to_mintick(entry)) : pos < 0 ? "SHORT " + str.tostring(math.round_to_mintick(entry)) : "Flat", text_color = pos > 0 ? color.lime : pos < 0 ? color.red : color.white)
+    table.cell(panel, 1, 1, pos > 0 ? "LONG " + str.tostring(math.round_to_mintick(entry)) + " x" + str.tostring(units) : pos < 0 ? "SHORT " + str.tostring(math.round_to_mintick(entry)) + " x" + str.tostring(units) : "Flat", text_color = pos > 0 ? color.lime : pos < 0 ? color.red : color.white)
     table.cell(panel, 0, 2, "Stop / exit level", text_color = color.white)
     table.cell(panel, 1, 2, pos != 0 ? str.tostring(math.round_to_mintick(stop)) + " / " + str.tostring(math.round_to_mintick(pos > 0 ? exitLow : exitHigh)) : "-", text_color = color.white)
     table.cell(panel, 0, 3, "Open P/L", text_color = color.white)

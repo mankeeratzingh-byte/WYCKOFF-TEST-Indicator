@@ -45,6 +45,7 @@ File: `Donchian_Trend_Breakout_Sahi.pine`. Use on **daily** bars. Not yet compil
 - **BUY** on a close above the 100-bar high (above the 200 MA); **SELL** on a close below the 100-bar low (below the 200 MA). Entry at the close.
 - **Stop** 2 × ATR(20) = 1R, fixed. **Exit** on a close beyond the 50-bar channel, or at the stop. No fixed target: 2R/3R lines are drawn for reference, and the red risk box and green 2R box show R:R on the chart.
 - Panel: position, stop and exit level, open R, next breakout levels, closed-trade stats in R. Optional lot calculator (Rs per point per lot + max Rs risk).
+- **Pyramid (default on, 1 add):** at +1R add one more unit (same lot count) and move the stop for all units to the first entry, so total risk stays ≈1R. Tested on the later 40% of data: +0.50R → +0.97R per trade, avg win/avg loss 4.8 → 9.4, but win rate 25% → 18%, max drawdown 13.8R → 21.2R, worst trade ≈ −2R on gaps. **Set adds to 0 on NATURALGAS** (it got worse). Tighter stops, break-even moves, half-off at 2R and trailing stops did not beat the base (`research/donchian_rr.py`).
 - Backtest (`research/donchian.py`): all 28 variants profitable on the later 40% of data; defaults +0.50R/trade, 25% win, avg win ≈5R, PF 1.63 on 63 later trades. Not statistically significant alone. Natural gas tested weakest.
 
 ## B. Automatically updated Streamlit stock screener
